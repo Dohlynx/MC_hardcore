@@ -756,29 +756,33 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
                 int oldAmount = remainingLives;
                 if (action.equals("set")) {
-                    setLives(amount);
+                    int funded = setLives(amount);
                     Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
                             + "공유 목숨이 " + remainingLives + "개로 설정됐습니다. ("
-                            + oldAmount + " → " + remainingLives + ")");
+                            + oldAmount + " → " + remainingLives + ")"
+                            + (funded > 0 ? " 부활 대기자 " + funded + "명에게 부활권을 배정했습니다." : ""));
                 } else if (action.equals("add")) {
-                    setLives((int) Math.min(Integer.MAX_VALUE, (long) remainingLives + amount));
+                    int funded = setLives((int) Math.min(Integer.MAX_VALUE, (long) remainingLives + amount));
                     Bukkit.broadcastMessage(PREFIX + ChatColor.GREEN
-                            + "공유 목숨 " + amount + "개가 추가됐습니다. ("
-                            + oldAmount + " → " + remainingLives + ")");
+                            + "공유 목숨 " + amount + "개가 추가됐습니다. 남은 공유 목숨: "
+                            + remainingLives + "개입니다."
+                            + (funded > 0 ? " 부활 대기자 " + funded + "명에게 부활권을 배정했습니다." : ""));
                 } else {
-                    setLives((int) Math.max(0L, (long) remainingLives - amount));
+                    int funded = setLives((int) Math.max(0L, (long) remainingLives - amount));
                     Bukkit.broadcastMessage(PREFIX + ChatColor.RED
                             + "공유 목숨 " + amount + "개가 차감됐습니다. ("
-                            + oldAmount + " → " + remainingLives + ")");
+                            + oldAmount + " → " + remainingLives + ")"
+                            + (funded > 0 ? " 부활 대기자 " + funded + "명에게 부활권을 배정했습니다." : ""));
                 }
                 return true;
             }
             case "reset": {
                 int oldAmount = remainingLives;
                 int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
-                setLives(startingLives);
+                int funded = setLives(startingLives);
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
-                        + "공유 목숨이 초기화됐습니다. (" + oldAmount + " → " + remainingLives + ")");
+                        + "공유 목숨이 초기화됐습니다. (" + oldAmount + " → " + remainingLives + ")"
+                        + (funded > 0 ? " 부활 대기자 " + funded + "명에게 부활권을 배정했습니다." : ""));
                 return true;
             }
             case "reload": {
