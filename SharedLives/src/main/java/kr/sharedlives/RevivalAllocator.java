@@ -1,0 +1,44 @@
+package kr.sharedlives;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
+/**
+ * Assigns available shared-life tickets to pending players in insertion order.
+ */
+final class RevivalAllocator {
+    private RevivalAllocator() {
+    }
+
+    static <K, V> List<K> allocateOldest(
+            LinkedHashMap<K, V> pending,
+            int availableLives,
+            Predicate<? super V> isFunded,
+            Consumer<? super V> markFunded
+    ) {
+        if (availableLives <= 0 || pending.isEmpty()) {
+            return List.of();
+        }
+
+        List<K> fundedKeys = new ArrayList<>(Math.min(availableLives, pending.size()));
+        for (Map.Entry<K, V> entry : pending.entrySet()) {
+            if (availableLives == 0) {
+                break;
+            }
+            V value = entry.getValue();
+            if (isFunded.test(value)) {
+                continue;
+            }
+
+            markFunded.accept(value);
+            fundedKeys.add(entry.getKey());
+            availableLives--;
+        }
+
+        return List.copyOf(fundedKeys);
+    }
+}
