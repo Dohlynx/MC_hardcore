@@ -15,9 +15,9 @@ Minecraft Java Edition 26.3 / Spigot 26.3 서버 프로젝트.
 - 모든 플레이어가 OP 없이 `/lives` 명령어 사용 가능
 - 목숨 추가, 설정, 차감, 초기화 결과는 전체 채팅에 공지
 - 화면 아래쪽 Action Bar에 공유 목숨만 상시 표시
-- PacketEvents로 서버에서 전송되는 원본 Action Bar 패킷을 감지하고 그대로 통과
-- 원본 Action Bar가 연속으로 오면 마지막 패킷을 기준으로 대기 시간을 다시 계산
-- 마지막 원본 Action Bar 이후 기본 5초(표시 시간 약 3초 + 추가 공백 약 2초)를 기다린 뒤 공유 목숨 표시 재개
+- PacketEvents로 `ACTION_BAR` 패킷과 `SYSTEM_CHAT_MESSAGE (overlay=true)` 패킷을 모두 감지
+- 원본 패킷은 취소하거나 변경하지 않으며, 마지막 원본 패킷 이후 5초 동안 공유 목숨 표시를 중단
+- 공유 목숨 표시 갱신 주기는 기본 2틱(0.1초)으로 설정해 대기 종료 후 표시 지연을 줄임
 
 ## 필수 플러그인
 
@@ -61,7 +61,7 @@ auto-respawn: true
 display:
   action-bar:
     enabled: true
-    interval-ticks: 20
+    interval-ticks: 2
     quiet-period-ticks: 100
     format: "&e공유 목숨: &c%lives%"
 
@@ -70,7 +70,7 @@ game-over:
 ```
 
 - `display.action-bar.enabled`: 액션바 표시 여부
-- `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (20틱 = 1초)
+- `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (기본 2틱 = 0.1초)
 - `display.action-bar.quiet-period-ticks`: 원본 액션바가 마지막으로 전송된 뒤 공유 목숨 표시를 재개하기까지의 대기 시간. 기본 100틱(5초)
 - `display.action-bar.format`: 표시 문구. `%lives%` 변수를 사용할 수 있다.
 - 액션바 문구 색상에는 `&e`, `&c`, `&7` 등의 색상 코드를 사용할 수 있다.
