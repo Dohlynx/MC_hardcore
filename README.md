@@ -15,7 +15,19 @@ Minecraft Java Edition 26.3 / Spigot 26.3 서버 프로젝트.
 - 모든 플레이어가 OP 없이 `/lives` 명령어 사용 가능
 - 목숨 추가, 설정, 차감, 초기화 결과는 전체 채팅에 공지
 - 화면 아래쪽 Action Bar에 공유 목숨만 상시 표시
-- 침대 이용 실패 시 바닐라 안내 메시지가 표시되는 동안 공유 목숨 Action Bar를 일시 중지하고, 안내가 끝난 뒤 약 2초의 공백 후 다시 표시
+- PacketEvents로 서버에서 전송되는 원본 Action Bar 패킷을 감지하고 그대로 통과
+- 원본 Action Bar가 연속으로 오면 마지막 패킷을 기준으로 대기 시간을 다시 계산
+- 마지막 원본 Action Bar 이후 기본 5초(표시 시간 약 3초 + 추가 공백 약 2초)를 기다린 뒤 공유 목숨 표시 재개
+
+## 필수 플러그인
+
+SharedLives의 원본 Action Bar 감지를 위해 PacketEvents 2.14.0 이상이 필요하다. Spigot 26.3 지원이 포함된 2.14.0을 사용한다.
+
+1. [PacketEvents 2.14.0+Spigot 다운로드](https://modrinth.com/plugin/packetevents/version/2.14.0%2Bspigot)
+2. 다운로드한 PacketEvents JAR와 SharedLives JAR를 모두 서버의 `plugins` 폴더에 넣는다.
+3. 서버를 재시작한다.
+
+PacketEvents는 별도 플러그인으로 설치한다. SharedLives JAR에 중복 포함하지 않는다.
 
 ## 명령어
 
@@ -50,7 +62,7 @@ display:
   action-bar:
     enabled: true
     interval-ticks: 20
-    pause-after-bed-failure-ticks: 100
+    quiet-period-ticks: 100
     format: "&e공유 목숨: &c%lives%"
 
 game-over:
@@ -58,8 +70,8 @@ game-over:
 ```
 
 - `display.action-bar.enabled`: 액션바 표시 여부
-- `display.action-bar.interval-ticks`: 갱신 주기 (20틱 = 1초)
-- `display.action-bar.pause-after-bed-failure-ticks`: 침대 사용 실패 후 표시를 재개하기 전 대기 시간. 기본 100틱(5초)이며, 바닐라 안내 메시지 약 3초와 추가 공백 약 2초를 고려한 값이다.
+- `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (20틱 = 1초)
+- `display.action-bar.quiet-period-ticks`: 원본 액션바가 마지막으로 전송된 뒤 공유 목숨 표시를 재개하기까지의 대기 시간. 기본 100틱(5초)
 - `display.action-bar.format`: 표시 문구. `%lives%` 변수를 사용할 수 있다.
 - 액션바 문구 색상에는 `&e`, `&c`, `&7` 등의 색상 코드를 사용할 수 있다.
 - `auto-respawn`을 `false`로 바꾸면 자동 부활을 끌 수 있다.
