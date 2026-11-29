@@ -5,12 +5,12 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-mvn clean package
+mvn --batch-mode clean verify
 if errorlevel 1 (
     echo 빌드에 실패했습니다. Java 25와 인터넷 연결을 확인하세요.
     pause
     exit /b 1
 )
 echo.
-echo 빌드 완료: target\SharedLives-1.0.0.jar
+echo 빌드 완료: target\SharedLives-1.1.0.jar
 pause
