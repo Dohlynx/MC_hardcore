@@ -6,6 +6,7 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -104,7 +105,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         autoRespawn = getConfig().getBoolean("auto-respawn", true);
 
         actionBarEnabled = getConfig().getBoolean("display.action-bar.enabled", true);
-        actionBarIntervalTicks = Math.max(10L, getConfig().getLong("display.action-bar.interval-ticks", 20L));
+        long configuredIntervalTicks = getConfig().getLong("display.action-bar.interval-ticks", 2L);
+        // 이전 기본값 20틱(1초)을 사용 중인 설정은 새 기본값 2틱(0.1초)으로 전환한다.
+        if (configuredIntervalTicks == 20L) {
+            configuredIntervalTicks = 2L;
+            getConfig().set("display.action-bar.interval-ticks", configuredIntervalTicks);
+        }
+        actionBarIntervalTicks = Math.max(1L, configuredIntervalTicks);
         long quietPeriodTicks = Math.max(0L,
                 getConfig().getLong("display.action-bar.quiet-period-ticks", 100L));
         actionBarQuietPeriodNanos = TimeUnit.MILLISECONDS.toNanos(quietPeriodTicks * 50L);
@@ -147,7 +154,21 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         actionBarPacketListener = new PacketListenerAbstract(PacketListenerPriority.MONITOR) {
             @Override
             public void onPacketSend(PacketSendEvent event) {
-                if (event.isCancelled() || event.getPacketType() != PacketType.Play.Server.ACTION_BAR) {
+                if (event.isCancelled()) {
+                    return;
+                }
+
+                boolean isActionBar = event.getPacketType() == PacketType.Play.Server.ACTION_BAR;
+
+                // Minecraft 1.19+에서는 액션바가 SYSTEM_CHAT_MESSAGE의 overlay=true로도 전송된다.
+                // 일반 채팅(overlay=false)은 무시한다.
+                if (!isActionBar && event.getPacketType() == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
+                    WrapperPlayServerSystemChatMessage systemChat =
+                            new WrapperPlayServerSystemChatMessage(event);
+                    isActionBar = systemChat.isOverlay();
+                }
+
+                if (!isActionBar) {
                     return;
                 }
 
@@ -157,7 +178,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 }
 
                 // 원본 액션바 패킷은 취소하거나 수정하지 않는다.
-                // 마지막 원본 메시지가 전송된 시점부터 조용한 대기 시간을 다시 시작한다.
+                // 두 전송 방식을 모두 감지하고 마지막 원본 메시지 시점부터 대기 시간을 다시 시작한다.
                 long quietUntil = System.nanoTime() + actionBarQuietPeriodNanos;
                 actionBarQuietUntilNanos.put(player.getUniqueId(), quietUntil);
             }
