@@ -4,6 +4,8 @@ main: kr.sharedlives.SharedLivesPlugin
 api-version: '26.3'
 author: OpenAI
 description: 서버 전체가 공유하는 목숨을 관리하는 하드코어 플러그인
+depend:
+  - packetevents
 commands:
   sharedlives:
     description: 공유 목숨 확인 및 관리
