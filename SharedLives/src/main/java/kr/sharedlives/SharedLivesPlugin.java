@@ -52,6 +52,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private BukkitTask actionBarTask;
     private PacketListenerAbstract actionBarPacketListener;
     private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
+    private final Map<UUID, BukkitTask> deathCountdownTasks = new ConcurrentHashMap<>();
 
     @Override
     public void onEnable() {
@@ -78,6 +79,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     @Override
     public void onDisable() {
+        cancelAllDeathCountdowns();
         if (actionBarTask != null) {
             actionBarTask.cancel();
             actionBarTask = null;
@@ -304,7 +306,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        actionBarQuietUntilNanos.remove(event.getPlayer().getUniqueId());
+        UUID playerId = event.getPlayer().getUniqueId();
+        actionBarQuietUntilNanos.remove(playerId);
+        cancelDeathCountdown(playerId);
     }
 
     private void saveLives() {
@@ -318,6 +322,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         saveLives();
 
         if (previous > 0 && remainingLives == 0) {
+            cancelAllDeathCountdowns();
             Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했습니다. 게임이 종료됐습니다.");
             if (forceSpectatorOnGameOver) {
                 Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
@@ -353,6 +358,66 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     + "님이 사망했습니다. 목숨 차감 설정이 0이므로 공유 목숨은 유지됩니다.");
         }
 
+        // 목숨이 남아 있으면 사망한 플레이어에게만 3초 카운트다운을 보낸다.
+        // 하드코어 사망 화면은 유지하고, 카운트다운이 끝나면 서버에서 부활시킨다.
+        if (!isGameOver()) {
+            startDeathCountdown(player);
+        }
+    }
+
+    private void startDeathCountdown(Player player) {
+        UUID playerId = player.getUniqueId();
+        cancelDeathCountdown(playerId);
+
+        final int[] secondsRemaining = {3};
+        BukkitTask task = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (!player.isOnline() || isGameOver()) {
+                cancelDeathCountdown(playerId);
+                return;
+            }
+
+            if (secondsRemaining[0] > 0) {
+                player.sendMessage(PREFIX + ChatColor.YELLOW
+                        + secondsRemaining[0] + "초 후 부활합니다.");
+                secondsRemaining[0]--;
+                return;
+            }
+
+            cancelDeathCountdown(playerId);
+            try {
+                // 하드코어 사망 화면에 머물러 있으면 직접 respawn을 호출한다.
+                if (player.isDead()) {
+                    player.spigot().respawn();
+                }
+
+                // 이미 '세계 관전'을 선택한 플레이어도 카운트다운 종료 시 생존 모드로 복귀시킨다.
+                Bukkit.getScheduler().runTask(this, () -> {
+                    if (!player.isOnline() || isGameOver() || player.isDead()) return;
+                    if (player.getGameMode() != GameMode.SURVIVAL) {
+                        player.setGameMode(GameMode.SURVIVAL);
+                    }
+                });
+            } catch (RuntimeException exception) {
+                getLogger().severe("플레이어 " + player.getName() + " 부활 처리에 실패했습니다: "
+                        + exception.getMessage());
+            }
+        }, 0L, 20L);
+
+        deathCountdownTasks.put(playerId, task);
+    }
+
+    private void cancelDeathCountdown(UUID playerId) {
+        BukkitTask task = deathCountdownTasks.remove(playerId);
+        if (task != null) {
+            task.cancel();
+        }
+    }
+
+    private void cancelAllDeathCountdowns() {
+        for (BukkitTask task : deathCountdownTasks.values()) {
+            task.cancel();
+        }
+        deathCountdownTasks.clear();
     }
 
     @EventHandler
