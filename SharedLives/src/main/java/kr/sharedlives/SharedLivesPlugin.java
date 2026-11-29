@@ -13,6 +13,8 @@ import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
+import org.bukkit.GameRule;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.Command;
@@ -44,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class SharedLivesPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String PREFIX = ChatColor.GOLD + "[공유 목숨] " + ChatColor.RESET;
@@ -542,9 +545,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 return;
             }
 
+            boolean[] respawnedByPlugin = {false};
             try {
                 // 사망 화면을 닫아 관전 상태로 만들고, 카운트다운 동안 자유롭게 날아다닐 수 있게 한다.
-                if (player.isDead()) player.spigot().respawn();
+                if (player.isDead()) {
+                    player.spigot().respawn();
+                    respawnedByPlugin[0] = true;
+                }
             } catch (RuntimeException exception) {
                 preparingPendingPlayers.remove(playerId);
                 getLogger().warning("플레이어 " + player.getName() + "의 관전 전환에 실패했습니다: "
@@ -559,8 +566,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 RevivalEntry entry = pendingRevivals.get(playerId);
                 if (entry == null) return;
 
-                // PlayerRespawnEvent가 누락되는 환경에 대비해 실제 생성된 위치도 보관한다.
-                if (entry.position == null && !player.isDead()) {
+                // 강제로 respawn시킨 직후 실제 좌표를 보완 저장한다.
+                // 이미 관전 중인 구버전 기록은 카메라 위치를 저장하지 않고 기본 부활 위치를 계산한다.
+                if (entry.position == null && respawnedByPlugin[0] && !player.isDead()) {
                     entry.position = SavedPosition.from(player.getLocation());
                     savePendingRevivals();
                 }
@@ -639,13 +647,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         Location target = entry.position == null ? null : entry.position.resolve();
-        if (target == null) target = player.getRespawnLocation();
         if (target == null || target.getWorld() == null) {
-            if (Bukkit.getWorlds().isEmpty()) {
-                getLogger().severe("부활할 기본 월드를 찾을 수 없습니다.");
-                return;
-            }
-            target = Bukkit.getWorlds().getFirst().getSpawnLocation();
+            target = findVanillaFallbackRespawnLocation(player);
+        }
+        if (target == null || target.getWorld() == null) {
+            getLogger().severe("플레이어 " + player.getName() + "의 부활 위치를 계산하지 못했습니다.");
+            return;
         }
 
         if (!player.teleport(target.clone())) {
@@ -659,6 +666,45 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         if (player.getGameMode() != GameMode.SURVIVAL) {
             player.setGameMode(GameMode.SURVIVAL);
         }
+    }
+
+    private Location findVanillaFallbackRespawnLocation(Player player) {
+        Location personalSpawn = player.getRespawnLocation();
+        if (personalSpawn != null && personalSpawn.getWorld() != null) {
+            return personalSpawn.clone();
+        }
+
+        World world = Bukkit.getWorlds().stream()
+                .filter(candidate -> candidate.getEnvironment() == World.Environment.NORMAL)
+                .findFirst()
+                .orElse(Bukkit.getWorlds().isEmpty() ? null : Bukkit.getWorlds().getFirst());
+        if (world == null) return null;
+
+        Location worldSpawn = world.getSpawnLocation();
+        Integer configuredRadius = world.getGameRuleValue(GameRule.RESPAWN_RADIUS);
+        int radius = Math.max(0, Math.min(128, configuredRadius == null ? 10 : configuredRadius));
+        int centerX = worldSpawn.getBlockX();
+        int centerZ = worldSpawn.getBlockZ();
+
+        // PlayerRespawnEvent가 제공되지 않은 과거 기록에 한해 vanilla respawn_radius 범위의 안전 지점을 찾는다.
+        for (int attempt = 0; attempt < 128; attempt++) {
+            int x = centerX + (radius == 0 ? 0 : ThreadLocalRandom.current().nextInt(-radius, radius + 1));
+            int z = centerZ + (radius == 0 ? 0 : ThreadLocalRandom.current().nextInt(-radius, radius + 1));
+            var floor = world.getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES);
+            int y = floor.getY() + 1;
+            if (floor.getType().isSolid()
+                    && world.getBlockAt(x, y, z).isPassable()
+                    && world.getBlockAt(x, y + 1, z).isPassable()) {
+                return new Location(world, x + 0.5, y, z + 0.5,
+                        worldSpawn.getYaw(), worldSpawn.getPitch());
+            }
+        }
+
+        int x = worldSpawn.getBlockX();
+        int z = worldSpawn.getBlockZ();
+        var floor = world.getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        return new Location(world, x + 0.5, floor.getY() + 1, z + 0.5,
+                worldSpawn.getYaw(), worldSpawn.getPitch());
     }
 
     private void cancelDeathCountdown(UUID playerId) {
