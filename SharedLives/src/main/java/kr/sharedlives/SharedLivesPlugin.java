@@ -14,6 +14,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -21,11 +22,13 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -35,6 +38,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -43,9 +48,45 @@ import java.util.concurrent.TimeUnit;
 public final class SharedLivesPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String PREFIX = ChatColor.GOLD + "[공유 목숨] " + ChatColor.RESET;
 
+    private static final class SavedPosition {
+        private final String worldName;
+        private final double x, y, z;
+        private final float yaw, pitch;
+
+        private SavedPosition(String worldName, double x, double y, double z, float yaw, float pitch) {
+            this.worldName = worldName;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.pitch = pitch;
+        }
+
+        private static SavedPosition from(Location location) {
+            if (location == null || location.getWorld() == null) return null;
+            return new SavedPosition(location.getWorld().getName(), location.getX(), location.getY(),
+                    location.getZ(), location.getYaw(), location.getPitch());
+        }
+
+        private Location resolve() {
+            World world = Bukkit.getWorld(worldName);
+            return world == null ? null : new Location(world, x, y, z, yaw, pitch);
+        }
+    }
+
+    private static final class RevivalEntry {
+        private boolean funded;
+        private SavedPosition position;
+
+        private RevivalEntry(boolean funded, SavedPosition position) {
+            this.funded = funded;
+            this.position = position;
+        }
+    }
+
     private int remainingLives;
     private int deathCost;
-    private boolean forceSpectatorOnGameOver;
+    private boolean forceAllSpectatorsOnGameOver;
 
     private boolean actionBarEnabled;
     private long actionBarIntervalTicks;
@@ -55,7 +96,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private PacketListenerAbstract actionBarPacketListener;
     private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
     private final Map<UUID, BukkitTask> deathCountdownTasks = new ConcurrentHashMap<>();
-    private final Set<UUID> gameOverSpectators = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> preparingPendingPlayers = new HashSet<>();
+    // LinkedHashMap preserves death order for FIFO revival allocation.
+    private final LinkedHashMap<UUID, RevivalEntry> pendingRevivals = new LinkedHashMap<>();
 
     @Override
     public void onEnable() {
@@ -74,16 +117,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         registerActionBarPacketListener();
 
-        if (isGameOver() && forceSpectatorOnGameOver) {
-            Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
-        } else if (!gameOverSpectators.isEmpty()) {
-            Bukkit.getScheduler().runTask(this, this::startGameOverRecoveryCountdowns);
-        }
+        Bukkit.getScheduler().runTask(this, this::resumePendingRevivals);
         getLogger().info("공유 목숨 플러그인이 활성화되었습니다. 남은 목숨: " + remainingLives);
     }
 
     @Override
     public void onDisable() {
+        savePendingRevivals();
         cancelAllDeathCountdowns();
         if (actionBarTask != null) {
             actionBarTask.cancel();
@@ -98,26 +138,20 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void loadSettings() {
         reloadConfig();
-        // 이전 버전의 자동 부활 설정은 더 이상 사용하지 않는다.
+        // 이전 버전의 설정 이름을 정리한다.
         getConfig().set("auto-respawn", null);
+        getConfig().set("game-over.force-spectator", null);
+        getConfig().addDefault("game-over.force-all-spectators", false);
         getConfig().addDefault("display.action-bar.enabled", true);
         getConfig().addDefault("display.action-bar.interval-ticks", 2);
         getConfig().addDefault("display.action-bar.quiet-period-ticks", 100);
         getConfig().addDefault("display.action-bar.format", "&e공유 목숨: &c%lives%");
         getConfig().options().copyDefaults(true);
 
-        gameOverSpectators.clear();
-        for (String rawId : getConfig().getStringList("game-over.spectators")) {
-            try {
-                gameOverSpectators.add(UUID.fromString(rawId));
-            } catch (IllegalArgumentException exception) {
-                getLogger().warning("config.yml의 game-over.spectators에 잘못된 UUID가 있습니다: " + rawId);
-            }
-        }
-
         int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
         deathCost = Math.max(0, getConfig().getInt("death-cost", 1));
-        forceSpectatorOnGameOver = getConfig().getBoolean("game-over.force-spectator", true);
+        forceAllSpectatorsOnGameOver = getConfig().getBoolean("game-over.force-all-spectators", false);
+        loadPendingRevivals();
 
         actionBarEnabled = getConfig().getBoolean("display.action-bar.enabled", true);
         long configuredIntervalTicks = getConfig().getLong("display.action-bar.interval-ticks", 2L);
@@ -323,6 +357,18 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         UUID playerId = event.getPlayer().getUniqueId();
         actionBarQuietUntilNanos.remove(playerId);
         cancelDeathCountdown(playerId);
+        // 대기열과 배정된 부활권은 유지해 재접속 때 이어서 처리한다.
+        savePendingRevivals();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        RevivalEntry entry = pendingRevivals.get(event.getPlayer().getUniqueId());
+        if (entry == null) return;
+
+        // 바닐라가 계산한 최종 위치를 저장한다. 침대/앵커가 없으면 respawn_radius가 반영된 월드 스폰이다.
+        entry.position = SavedPosition.from(event.getRespawnLocation());
+        savePendingRevivals();
     }
 
     private void saveLives() {
@@ -330,20 +376,20 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         saveConfig();
     }
 
-    private void setLives(int newAmount) {
+    private int setLives(int newAmount) {
         int previous = remainingLives;
         remainingLives = Math.max(0, newAmount);
         saveLives();
 
         if (previous > 0 && remainingLives == 0) {
-            cancelAllDeathCountdowns();
             Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했습니다. 게임이 종료됐습니다.");
-            if (forceSpectatorOnGameOver) {
+            if (forceAllSpectatorsOnGameOver) {
                 Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
             }
-        } else if (previous == 0 && remainingLives > 0 && !gameOverSpectators.isEmpty()) {
-            Bukkit.getScheduler().runTask(this, this::startGameOverRecoveryCountdowns);
         }
+
+        // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
+        return remainingLives > 0 ? fundPendingRevivals() : 0;
     }
 
     private boolean isGameOver() {
@@ -351,64 +397,199 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void forceOnlinePlayersToSpectator() {
-        if (!isGameOver() || !forceSpectatorOnGameOver) return;
+        if (!isGameOver() || !forceAllSpectatorsOnGameOver) return;
+
         for (Player player : Bukkit.getOnlinePlayers()) {
-            gameOverSpectators.add(player.getUniqueId());
-            if (player.getGameMode() != GameMode.SPECTATOR) {
+            UUID playerId = player.getUniqueId();
+            if (!pendingRevivals.containsKey(playerId)) {
+                // 전체 관전 옵션은 생존 중인 플레이어도 대상이므로 전환 전 위치를 기억한다.
+                pendingRevivals.put(playerId,
+                        new RevivalEntry(false, SavedPosition.from(player.getLocation())));
+            }
+            if (player.isDead()) {
+                preparePendingPlayer(player);
+            } else if (player.getGameMode() != GameMode.SPECTATOR) {
                 player.setGameMode(GameMode.SPECTATOR);
             }
         }
-        saveGameOverSpectators();
+        savePendingRevivals();
     }
 
-    private void saveGameOverSpectators() {
-        List<String> ids = gameOverSpectators.stream()
-                .map(UUID::toString)
-                .sorted()
-                .toList();
-        getConfig().set("game-over.spectators", ids.isEmpty() ? null : ids);
+    private void loadPendingRevivals() {
+        pendingRevivals.clear();
+        List<String> order = getConfig().getStringList("game-over.pending-order");
+
+        for (String rawId : order) {
+            try {
+                UUID playerId = UUID.fromString(rawId);
+                String base = "game-over.pending-data." + playerId;
+                boolean funded = getConfig().getBoolean(base + ".funded", false);
+                String worldName = getConfig().getString(base + ".world");
+                SavedPosition position = null;
+                if (worldName != null) {
+                    position = new SavedPosition(worldName,
+                            getConfig().getDouble(base + ".x"),
+                            getConfig().getDouble(base + ".y"),
+                            getConfig().getDouble(base + ".z"),
+                            (float) getConfig().getDouble(base + ".yaw"),
+                            (float) getConfig().getDouble(base + ".pitch"));
+                }
+                pendingRevivals.put(playerId, new RevivalEntry(funded, position));
+            } catch (IllegalArgumentException exception) {
+                getLogger().warning("config.yml의 game-over.pending-order에 잘못된 UUID가 있습니다: " + rawId);
+            }
+        }
+
+        // 직전 버전의 관전자 UUID 목록은 부활권을 아직 받지 못한 대기자로 이전한다.
+        for (String rawId : getConfig().getStringList("game-over.spectators")) {
+            try {
+                pendingRevivals.putIfAbsent(UUID.fromString(rawId), new RevivalEntry(false, null));
+            } catch (IllegalArgumentException exception) {
+                getLogger().warning("config.yml의 game-over.spectators에 잘못된 UUID가 있습니다: " + rawId);
+            }
+        }
+        getConfig().set("game-over.spectators", null);
+        savePendingRevivals();
+    }
+
+    private void savePendingRevivals() {
+        List<String> order = new ArrayList<>();
+        getConfig().set("game-over.pending-data", null);
+
+        for (Map.Entry<UUID, RevivalEntry> pending : pendingRevivals.entrySet()) {
+            UUID playerId = pending.getKey();
+            RevivalEntry entry = pending.getValue();
+            order.add(playerId.toString());
+
+            String base = "game-over.pending-data." + playerId;
+            getConfig().set(base + ".funded", entry.funded);
+            if (entry.position != null) {
+                getConfig().set(base + ".world", entry.position.worldName);
+                getConfig().set(base + ".x", entry.position.x);
+                getConfig().set(base + ".y", entry.position.y);
+                getConfig().set(base + ".z", entry.position.z);
+                getConfig().set(base + ".yaw", entry.position.yaw);
+                getConfig().set(base + ".pitch", entry.position.pitch);
+            }
+        }
+
+        getConfig().set("game-over.pending-order", order.isEmpty() ? null : order);
+        getConfig().set("game-over.spectators", null);
         saveConfig();
     }
 
-    private void startGameOverRecoveryCountdowns() {
-        if (isGameOver()) return;
-        for (UUID playerId : new ArrayList<>(gameOverSpectators)) {
-            Player player = Bukkit.getPlayer(playerId);
-            if (player != null && player.isOnline() && !deathCountdownTasks.containsKey(playerId)) {
-                startDeathCountdown(player);
+    private void queueRevival(Player player, boolean funded) {
+        UUID playerId = player.getUniqueId();
+        RevivalEntry entry = pendingRevivals.get(playerId);
+        if (entry == null) {
+            pendingRevivals.put(playerId, new RevivalEntry(funded, null));
+        } else if (funded) {
+            entry.funded = true;
+        }
+        savePendingRevivals();
+        preparePendingPlayer(player);
+    }
+
+    private int fundPendingRevivals() {
+        if (remainingLives <= 0 || pendingRevivals.isEmpty()) return 0;
+
+        int fundedCount = 0;
+        for (Map.Entry<UUID, RevivalEntry> pending : pendingRevivals.entrySet()) {
+            if (remainingLives <= 0) break;
+
+            RevivalEntry entry = pending.getValue();
+            if (entry.funded) continue;
+
+            entry.funded = true;
+            remainingLives--;
+            fundedCount++;
+
+            Player player = Bukkit.getPlayer(pending.getKey());
+            if (player != null && player.isOnline()) {
+                preparePendingPlayer(player);
             }
+        }
+
+        if (fundedCount > 0) {
+            saveLives();
+            savePendingRevivals();
+        }
+        return fundedCount;
+    }
+
+    private void resumePendingRevivals() {
+        if (remainingLives > 0) fundPendingRevivals();
+
+        for (UUID playerId : new ArrayList<>(pendingRevivals.keySet())) {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null && player.isOnline()) {
+                preparePendingPlayer(player);
+            }
+        }
+
+        if (isGameOver() && forceAllSpectatorsOnGameOver) {
+            forceOnlinePlayersToSpectator();
         }
     }
 
-    @EventHandler
-    public void onPlayerDeath(PlayerDeathEvent event) {
-        Player player = event.getEntity();
-        if (isGameOver()) return;
+    private void preparePendingPlayer(Player player) {
+        UUID playerId = player.getUniqueId();
+        if (!preparingPendingPlayers.add(playerId)) return;
 
-        int before = remainingLives;
-        if (deathCost > 0) {
-            setLives((int) Math.max(0L, (long) remainingLives - deathCost));
-            Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
-                    + "님이 사망했습니다. " + ChatColor.WHITE + before + " → " + remainingLives + "개 남았습니다.");
-        } else {
-            Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
-                    + "님이 사망했습니다. 목숨 차감 설정이 0이므로 공유 목숨은 유지됩니다.");
-        }
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (!player.isOnline() || !pendingRevivals.containsKey(playerId)) {
+                preparingPendingPlayers.remove(playerId);
+                return;
+            }
 
-        // 목숨이 남아 있으면 사망한 플레이어에게만 3초 카운트다운을 보낸다.
-        // 하드코어 사망 화면은 유지하고, 카운트다운이 끝나면 서버에서 부활시킨다.
-        if (!isGameOver()) {
-            startDeathCountdown(player);
-        }
+            try {
+                // 사망 화면을 닫아 관전 상태로 만들고, 카운트다운 동안 자유롭게 날아다닐 수 있게 한다.
+                if (player.isDead()) player.spigot().respawn();
+            } catch (RuntimeException exception) {
+                preparingPendingPlayers.remove(playerId);
+                getLogger().warning("플레이어 " + player.getName() + "의 관전 전환에 실패했습니다: "
+                        + exception.getMessage());
+                return;
+            }
+
+            Bukkit.getScheduler().runTask(this, () -> {
+                preparingPendingPlayers.remove(playerId);
+                if (!player.isOnline()) return;
+
+                RevivalEntry entry = pendingRevivals.get(playerId);
+                if (entry == null) return;
+
+                // PlayerRespawnEvent가 누락되는 환경에 대비해 실제 생성된 위치도 보관한다.
+                if (entry.position == null && !player.isDead()) {
+                    entry.position = SavedPosition.from(player.getLocation());
+                    savePendingRevivals();
+                }
+
+                if (player.getGameMode() != GameMode.SPECTATOR) {
+                    player.setGameMode(GameMode.SPECTATOR);
+                }
+
+                if (entry.funded) startDeathCountdown(player);
+            });
+        });
     }
 
     private void startDeathCountdown(Player player) {
         UUID playerId = player.getUniqueId();
-        cancelDeathCountdown(playerId);
+        RevivalEntry entry = pendingRevivals.get(playerId);
+        if (entry == null || !entry.funded || !player.isOnline()
+                || player.getGameMode() != GameMode.SPECTATOR
+                || deathCountdownTasks.containsKey(playerId)) return;
 
         final int[] secondsRemaining = {3};
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (!player.isOnline() || isGameOver()) {
+            if (!player.isOnline()) {
+                cancelDeathCountdown(playerId);
+                return;
+            }
+
+            RevivalEntry current = pendingRevivals.get(playerId);
+            if (current == null || !current.funded) {
                 cancelDeathCountdown(playerId);
                 return;
             }
@@ -428,13 +609,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void completeRevival(Player player) {
-        if (!player.isOnline() || isGameOver()) return;
+        if (!player.isOnline()) return;
+        RevivalEntry entry = pendingRevivals.get(player.getUniqueId());
+        if (entry == null || !entry.funded) return;
 
         try {
-            // 아직 하드코어 사망 화면에 있으면 먼저 서버 측 부활을 실행한다.
-            if (player.isDead()) {
-                player.spigot().respawn();
-            }
+            if (player.isDead()) player.spigot().respawn();
             Bukkit.getScheduler().runTask(this, () -> finishRevival(player, 0));
         } catch (RuntimeException exception) {
             getLogger().severe("플레이어 " + player.getName() + " 부활 처리에 실패했습니다: "
@@ -443,7 +623,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void finishRevival(Player player, int retryCount) {
-        if (!player.isOnline() || isGameOver()) return;
+        if (!player.isOnline()) return;
+        UUID playerId = player.getUniqueId();
+        RevivalEntry entry = pendingRevivals.get(playerId);
+        if (entry == null || !entry.funded) return;
 
         if (player.isDead()) {
             if (retryCount < 3) {
@@ -455,7 +638,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return;
         }
 
-        Location target = player.getRespawnLocation();
+        Location target = entry.position == null ? null : entry.position.resolve();
+        if (target == null) target = player.getRespawnLocation();
         if (target == null || target.getWorld() == null) {
             if (Bukkit.getWorlds().isEmpty()) {
                 getLogger().severe("부활할 기본 월드를 찾을 수 없습니다.");
@@ -465,30 +649,25 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         if (!player.teleport(target.clone())) {
-            getLogger().warning("플레이어 " + player.getName() + "을(를) 부활 지점으로 이동하지 못했습니다.");
+            getLogger().warning("플레이어 " + player.getName() + "을(를) 저장된 부활 위치로 이동하지 못했습니다.");
             return;
         }
 
+        // 위치 이동에 성공한 뒤에만 대기열에서 제거하고 생존 모드로 전환한다.
+        pendingRevivals.remove(playerId);
+        savePendingRevivals();
         if (player.getGameMode() != GameMode.SURVIVAL) {
             player.setGameMode(GameMode.SURVIVAL);
-        }
-
-        if (gameOverSpectators.remove(player.getUniqueId())) {
-            saveGameOverSpectators();
         }
     }
 
     private void cancelDeathCountdown(UUID playerId) {
         BukkitTask task = deathCountdownTasks.remove(playerId);
-        if (task != null) {
-            task.cancel();
-        }
+        if (task != null) task.cancel();
     }
 
     private void cancelAllDeathCountdowns() {
-        for (BukkitTask task : deathCountdownTasks.values()) {
-            task.cancel();
-        }
+        for (BukkitTask task : deathCountdownTasks.values()) task.cancel();
         deathCountdownTasks.clear();
     }
 
@@ -497,30 +676,25 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         Player player = event.getPlayer();
         UUID playerId = player.getUniqueId();
 
-        if (isGameOver() && forceSpectatorOnGameOver) {
-            Bukkit.getScheduler().runTask(this, () -> {
-                if (!player.isOnline() || !isGameOver()) return;
-                gameOverSpectators.add(playerId);
-                if (player.getGameMode() != GameMode.SPECTATOR) {
-                    player.setGameMode(GameMode.SPECTATOR);
-                }
-                saveGameOverSpectators();
-            });
-        } else if (gameOverSpectators.contains(playerId)) {
-            Bukkit.getScheduler().runTask(this, () -> {
-                if (player.isOnline() && !isGameOver() && gameOverSpectators.contains(playerId)) {
-                    startDeathCountdown(player);
-                }
-            });
+        if (isGameOver() && forceAllSpectatorsOnGameOver && !pendingRevivals.containsKey(playerId)) {
+            pendingRevivals.put(playerId, new RevivalEntry(false, SavedPosition.from(player.getLocation())));
+            savePendingRevivals();
+        }
+
+        if (pendingRevivals.containsKey(playerId)) {
+            preparePendingPlayer(player);
         }
     }
 
     @EventHandler
     public void onGameModeChange(PlayerGameModeChangeEvent event) {
-        if (isGameOver() && forceSpectatorOnGameOver && event.getNewGameMode() != GameMode.SPECTATOR) {
+        UUID playerId = event.getPlayer().getUniqueId();
+        boolean pending = pendingRevivals.containsKey(playerId);
+        boolean allSpectatorsRequired = isGameOver() && forceAllSpectatorsOnGameOver;
+        if ((pending || allSpectatorsRequired) && event.getNewGameMode() != GameMode.SPECTATOR) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(PREFIX + ChatColor.RED
-                    + "공유 목숨이 모두 소진되어 관전 모드만 사용할 수 있습니다.");
+                    + "부활 카운트다운이 끝날 때까지 관전 모드를 유지해야 합니다.");
         }
     }
 
@@ -534,6 +708,38 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         String action = args[0].toLowerCase(Locale.ROOT);
 
         switch (action) {
+            case "gameover": {
+                if (args.length == 1 || (args.length == 2 && args[1].equalsIgnoreCase("status"))) {
+                    sender.sendMessage(PREFIX + ChatColor.WHITE + "목숨 0개일 때 관전 방식: "
+                            + (forceAllSpectatorsOnGameOver ? ChatColor.YELLOW + "전체 관전" : ChatColor.GREEN + "사망자만 관전"));
+                    sender.sendMessage(PREFIX + ChatColor.GRAY + "변경: /lives gameover <dead|all>");
+                    return true;
+                }
+                if (args.length != 2) {
+                    sender.sendMessage(PREFIX + ChatColor.YELLOW + "사용법: /lives gameover <dead|all>");
+                    return true;
+                }
+
+                String mode = args[1].toLowerCase(Locale.ROOT);
+                if (!mode.equals("dead") && !mode.equals("all")) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "모드는 dead 또는 all만 사용할 수 있습니다.");
+                    return true;
+                }
+
+                forceAllSpectatorsOnGameOver = mode.equals("all");
+                getConfig().set("game-over.force-all-spectators", forceAllSpectatorsOnGameOver);
+                saveConfig();
+
+                if (forceAllSpectatorsOnGameOver && isGameOver()) {
+                    forceOnlinePlayersToSpectator();
+                }
+
+                Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
+                        + (forceAllSpectatorsOnGameOver
+                        ? "목숨이 0개가 되면 모든 플레이어가 관전 모드로 전환되도록 설정됐습니다."
+                        : "목숨이 0개가 되면 사망한 플레이어만 관전 모드로 전환되도록 설정됐습니다."));
+                return true;
+            }
             case "set":
             case "add":
             case "remove": {
@@ -590,7 +796,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
             default:
                 sender.sendMessage(PREFIX + ChatColor.YELLOW
-                        + "사용법: /lives [set/add/remove/reset/reload]");
+                        + "사용법: /lives [set/add/remove/reset/reload/gameover]");
                 return true;
         }
     }
@@ -598,6 +804,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private void sendStatus(CommandSender sender) {
         sender.sendMessage(PREFIX + ChatColor.WHITE + "남은 공유 목숨: " + ChatColor.GREEN + remainingLives + "개");
         sender.sendMessage(PREFIX + ChatColor.GRAY + "사망 시 차감: " + deathCost + "개");
+        sender.sendMessage(PREFIX + ChatColor.GRAY + "목숨 0개일 때 관전: "
+                + (forceAllSpectatorsOnGameOver ? "전체 플레이어" : "사망한 플레이어만"));
     }
 
     private Integer parseAmount(String raw) {
@@ -613,12 +821,15 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            return filter(List.of("set", "add", "remove", "reset", "reload"), args[0]);
+            return filter(List.of("set", "add", "remove", "reset", "reload", "gameover"), args[0]);
         }
         if (args.length == 2) {
             String action = args[0].toLowerCase(Locale.ROOT);
             if (action.equals("set") || action.equals("add") || action.equals("remove")) {
                 return filter(List.of("1", "2", "3"), args[1]);
+            }
+            if (action.equals("gameover")) {
+                return filter(List.of("dead", "all", "status"), args[1]);
             }
         }
         return Collections.emptyList();
