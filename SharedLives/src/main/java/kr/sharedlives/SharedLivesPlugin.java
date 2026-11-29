@@ -14,6 +14,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -21,8 +22,11 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 
 public final class SharedLivesPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String PREFIX = ChatColor.GOLD + "[공유 목숨] " + ChatColor.RESET;
@@ -35,7 +39,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private boolean actionBarEnabled;
     private long actionBarIntervalTicks;
     private String actionBarFormat;
+    private long pauseAfterBedFailureTicks;
     private BukkitTask actionBarTask;
+    private final Map<UUID, BukkitTask> actionBarPauseTasks = new HashMap<>();
 
     @Override
     public void onEnable() {
@@ -64,6 +70,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             actionBarTask.cancel();
             actionBarTask = null;
         }
+        for (BukkitTask task : actionBarPauseTasks.values()) {
+            task.cancel();
+        }
+        actionBarPauseTasks.clear();
     }
 
     private void loadSettings() {
@@ -71,7 +81,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().addDefault("auto-respawn", true);
         getConfig().addDefault("display.action-bar.enabled", true);
         getConfig().addDefault("display.action-bar.interval-ticks", 20);
-        getConfig().addDefault("display.action-bar.format", "&e공유 목숨: &c%lives% &7| 사망 시 -%death-cost%");
+        getConfig().addDefault("display.action-bar.pause-after-bed-failure-ticks", 100);
+        getConfig().addDefault("display.action-bar.format", "&e공유 목숨: &c%lives%");
         getConfig().options().copyDefaults(true);
 
         int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
@@ -81,8 +92,20 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         actionBarEnabled = getConfig().getBoolean("display.action-bar.enabled", true);
         actionBarIntervalTicks = Math.max(10L, getConfig().getLong("display.action-bar.interval-ticks", 20L));
-        actionBarFormat = getConfig().getString("display.action-bar.format",
-                "&e공유 목숨: &c%lives% &7| 사망 시 -%death-cost%");
+        pauseAfterBedFailureTicks = Math.max(0L,
+                getConfig().getLong("display.action-bar.pause-after-bed-failure-ticks", 100L));
+
+        String defaultActionBarFormat = "&e공유 목숨: &c%lives%";
+        String actionBarFormatFromConfig = getConfig().getString("display.action-bar.format",
+                defaultActionBarFormat);
+        String previousDefaultActionBarFormat =
+                "&e공유 목숨: &c%lives% &7| 사망 시 -%death-cost%";
+        // 기존 버전의 기본 문구를 사용 중이었다면 새 기본 문구로 자동 변경한다.
+        if (previousDefaultActionBarFormat.equals(actionBarFormatFromConfig)) {
+            actionBarFormatFromConfig = defaultActionBarFormat;
+            getConfig().set("display.action-bar.format", defaultActionBarFormat);
+        }
+        actionBarFormat = actionBarFormatFromConfig;
 
         if (!getConfig().contains("remaining-lives")) {
             remainingLives = startingLives;
@@ -113,10 +136,39 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         message = ChatColor.translateAlternateColorCodes('&', message);
 
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!player.isDead()) {
+            if (!player.isDead() && !actionBarPauseTasks.containsKey(player.getUniqueId())) {
                 player.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(message));
             }
         }
+    }
+
+    @EventHandler
+    public void onBedEnter(PlayerBedEnterEvent event) {
+        // 침대 진입에 실패하면 바닐라가 표시하는 안내 문구가 끝날 때까지
+        // 공유 목숨 액션바를 일시 중지한다.
+        if (event.getBedEnterResult() == PlayerBedEnterEvent.BedEnterResult.OK && !event.isCancelled()) {
+            return;
+        }
+        if (pauseAfterBedFailureTicks <= 0) return;
+
+        UUID playerId = event.getPlayer().getUniqueId();
+        BukkitTask previousTask = actionBarPauseTasks.remove(playerId);
+        if (previousTask != null) {
+            previousTask.cancel();
+        }
+
+        BukkitTask resumeTask = Bukkit.getScheduler().runTaskLater(this, () -> {
+            actionBarPauseTasks.remove(playerId);
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null && player.isOnline() && !player.isDead() && actionBarEnabled) {
+                String message = actionBarFormat
+                        .replace("%lives%", Integer.toString(remainingLives))
+                        .replace("%death-cost%", Integer.toString(deathCost));
+                message = ChatColor.translateAlternateColorCodes('&', message);
+                player.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(message));
+            }
+        }, pauseAfterBedFailureTicks);
+        actionBarPauseTasks.put(playerId, resumeTask);
     }
 
     private void saveLives() {
