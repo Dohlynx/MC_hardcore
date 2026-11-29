@@ -13,9 +13,9 @@ display:
     enabled: true
     # 표시 갱신 주기 (20틱 = 1초)
     interval-ticks: 20
-    # 침대 사용 실패 시 바닐라 안내 문구를 위해 액션바 표시를 일시 중지
-    # 100틱 = 5초 (기본 안내 시간 약 3초 + 추가 공백 약 2초)
-    pause-after-bed-failure-ticks: 100
+    # 마지막 원본 액션바 메시지가 전송된 뒤 기다리는 시간
+    # 100틱 = 5초 (약 3초 표시 시간 + 추가 공백 약 2초를 고려)
+    quiet-period-ticks: 100
     # 사용 가능한 변수: %lives%
     format: "&e공유 목숨: &c%lives%"
 
