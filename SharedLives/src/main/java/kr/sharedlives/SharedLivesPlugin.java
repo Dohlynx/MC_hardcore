@@ -787,11 +787,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
                         + "공유 목숨 설정이 다시 불러와졌습니다. 현재 목숨: "
                         + oldAmount + " → " + remainingLives + "개입니다.");
-                if (isGameOver() && forceSpectatorOnGameOver) {
-                    Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
-                } else if (!gameOverSpectators.isEmpty()) {
-                    Bukkit.getScheduler().runTask(this, this::startGameOverRecoveryCountdowns);
-                }
+                Bukkit.getScheduler().runTask(this, this::resumePendingRevivals);
                 return true;
             }
             default:
