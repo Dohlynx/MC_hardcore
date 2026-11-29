@@ -7,14 +7,17 @@ death-cost: 1
 # 공유 목숨이 남아 있으면 사망 후 자동으로 부활
 auto-respawn: true
 
-# 화면 아래쪽 액션바에 공유 목숨을 계속 표시
+# 화면 아래쪽 액션바에 공유 목숨을 표시
 display:
   action-bar:
     enabled: true
     # 표시 갱신 주기 (20틱 = 1초)
     interval-ticks: 20
-    # 사용 가능한 변수: %lives%, %death-cost%
-    format: "&e공유 목숨: &c%lives% &7| 사망 시 -%death-cost%"
+    # 침대 사용 실패 시 바닐라 안내 문구를 위해 액션바 표시를 일시 중지
+    # 100틱 = 5초 (기본 안내 시간 약 3초 + 추가 공백 약 2초)
+    pause-after-bed-failure-ticks: 100
+    # 사용 가능한 변수: %lives%
+    format: "&e공유 목숨: &c%lives%"
 
 game-over:
   # 목숨이 0개가 되면 접속 중인 플레이어와 이후 접속하는 플레이어를 관전 모드로 전환
