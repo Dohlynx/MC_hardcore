@@ -28,6 +28,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private int remainingLives;
     private int deathCost;
     private boolean forceSpectatorOnGameOver;
+    private boolean autoRespawn;
 
     @Override
     public void onEnable() {
@@ -50,16 +51,21 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void loadSettings() {
         reloadConfig();
+        getConfig().addDefault("auto-respawn", true);
+        getConfig().options().copyDefaults(true);
+
         int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
         deathCost = Math.max(0, getConfig().getInt("death-cost", 1));
         forceSpectatorOnGameOver = getConfig().getBoolean("game-over.force-spectator", true);
+        autoRespawn = getConfig().getBoolean("auto-respawn", true);
+
         if (!getConfig().contains("remaining-lives")) {
             remainingLives = startingLives;
-            saveLives();
         } else {
             remainingLives = Math.max(0, getConfig().getInt("remaining-lives", startingLives));
-            saveLives();
         }
+        saveLives();
+        saveConfig();
     }
 
     private void saveLives() {
@@ -86,17 +92,58 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private void forceOnlinePlayersToSpectator() {
         if (!isGameOver() || !forceSpectatorOnGameOver) return;
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getGameMode() != GameMode.SPECTATOR) player.setGameMode(GameMode.SPECTATOR);
+            if (player.getGameMode() != GameMode.SPECTATOR) {
+                player.setGameMode(GameMode.SPECTATOR);
+            }
         }
     }
 
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
-        if (isGameOver() || deathCost <= 0) return;
+        Player player = event.getEntity();
+
+        // 이미 게임이 끝났다면 목숨을 더 차감하거나 부활시키지 않는다.
+        if (isGameOver()) return;
+
         int before = remainingLives;
-        setLives((int) Math.max(0L, (long) remainingLives - deathCost));
-        Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + event.getEntity().getName()
-                + " 님이 사망했다. " + ChatColor.WHITE + before + " → " + remainingLives + "개 남았다.");
+        if (deathCost > 0) {
+            setLives((int) Math.max(0L, (long) remainingLives - deathCost));
+            Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
+                    + " 님이 사망했다. " + ChatColor.WHITE + before + " → " + remainingLives + "개 남았다.");
+        } else {
+            Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
+                    + " 님이 사망했다. 목숨 차감 설정이 0이므로 공유 목숨은 유지된다.");
+        }
+
+        // 마지막 목숨까지 소진되었다면 setLives()가 게임 종료 처리를 진행한다.
+        if (isGameOver() || !autoRespawn) return;
+
+        // 사망 이벤트 처리 도중에는 respawn할 수 없으므로 다음 틱에 실행한다.
+        Bukkit.getScheduler().runTaskLater(this, () -> respawnWithSharedLives(player), 1L);
+    }
+
+    private void respawnWithSharedLives(Player player) {
+        if (!player.isOnline() || !player.isDead() || isGameOver()) return;
+
+        try {
+            // Spigot API가 사망한 플레이어의 respawn 처리를 실행한다.
+            player.spigot().respawn();
+
+            // Hardcore 월드에서 관전 모드로 복귀하는 경우를 대비해
+            // respawn 처리가 끝난 다음 틱에 생존 목숨이 남아 있는지 다시 확인한다.
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (!player.isOnline() || isGameOver()) return;
+
+                if (player.getGameMode() != GameMode.SURVIVAL) {
+                    player.setGameMode(GameMode.SURVIVAL);
+                }
+                player.sendMessage(PREFIX + ChatColor.GREEN
+                        + "공유 목숨이 남아 있어 자동으로 부활했다. 남은 목숨: " + remainingLives);
+            });
+        } catch (RuntimeException exception) {
+            getLogger().severe("플레이어 " + player.getName() + " 자동 부활 처리에 실패했다: "
+                    + exception.getMessage());
+        }
     }
 
     @EventHandler
@@ -114,7 +161,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     public void onGameModeChange(PlayerGameModeChangeEvent event) {
         if (isGameOver() && forceSpectatorOnGameOver && event.getNewGameMode() != GameMode.SPECTATOR) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(PREFIX + ChatColor.RED + "공유 목숨이 모두 소진되어 관전 모드만 사용할 수 있다.");
+            event.getPlayer().sendMessage(PREFIX + ChatColor.RED
+                    + "공유 목숨이 모두 소진되어 관전 모드만 사용할 수 있다.");
         }
     }
 
@@ -136,31 +184,39 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 }
                 Integer amount = parseAmount(args[1]);
                 if (amount == null || ((action.equals("add") || action.equals("remove")) && amount == 0)) {
-                    sender.sendMessage(PREFIX + ChatColor.RED + "0 이상의 정수를 입력해야 한다. add/remove는 1 이상이어야 한다.");
+                    sender.sendMessage(PREFIX + ChatColor.RED
+                            + "0 이상의 정수를 입력해야 한다. add/remove는 1 이상이어야 한다.");
                     return true;
                 }
                 int oldAmount = remainingLives;
                 if (action.equals("set")) setLives(amount);
-                else if (action.equals("add")) setLives((int) Math.min(Integer.MAX_VALUE, (long) remainingLives + amount));
-                else setLives((int) Math.max(0L, (long) remainingLives - amount));
+                else if (action.equals("add")) {
+                    setLives((int) Math.min(Integer.MAX_VALUE, (long) remainingLives + amount));
+                } else {
+                    setLives((int) Math.max(0L, (long) remainingLives - amount));
+                }
                 sender.sendMessage(PREFIX + ChatColor.GREEN + "공유 목숨: " + oldAmount + " → " + remainingLives);
                 return true;
             case "reset":
                 if (!requireAdmin(sender)) return true;
                 int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
                 setLives(startingLives);
-                sender.sendMessage(PREFIX + ChatColor.GREEN + "공유 목숨을 초기 설정값인 " + remainingLives + "개로 초기화했다.");
+                sender.sendMessage(PREFIX + ChatColor.GREEN
+                        + "공유 목숨을 초기 설정값인 " + remainingLives + "개로 초기화했다.");
                 return true;
             case "reload":
                 if (!requireAdmin(sender)) return true;
                 loadSettings();
-                sender.sendMessage(PREFIX + ChatColor.GREEN + "설정을 다시 불러왔다. 현재 목숨: " + remainingLives + ", 사망 시 차감: " + deathCost);
+                sender.sendMessage(PREFIX + ChatColor.GREEN + "설정을 다시 불러왔다. 현재 목숨: "
+                        + remainingLives + ", 사망 시 차감: " + deathCost
+                        + ", 자동 부활: " + (autoRespawn ? "켜짐" : "꺼짐"));
                 if (isGameOver() && forceSpectatorOnGameOver) {
                     Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
                 }
                 return true;
             default:
-                sender.sendMessage(PREFIX + ChatColor.YELLOW + "사용법: /lives [set/add/remove/reset/reload]");
+                sender.sendMessage(PREFIX + ChatColor.YELLOW
+                        + "사용법: /lives [set/add/remove/reset/reload]");
                 return true;
         }
     }
