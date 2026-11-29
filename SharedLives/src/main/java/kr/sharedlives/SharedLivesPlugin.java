@@ -100,6 +100,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
     private final Map<UUID, BukkitTask> deathCountdownTasks = new ConcurrentHashMap<>();
     private final Set<UUID> preparingPendingPlayers = new HashSet<>();
+    private final Set<UUID> completingRevivals = new HashSet<>();
     // LinkedHashMap preserves death order for FIFO revival allocation.
     private final LinkedHashMap<UUID, RevivalEntry> pendingRevivals = new LinkedHashMap<>();
 
@@ -672,16 +673,37 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         if (!player.teleport(target.clone())) {
-            getLogger().warning("플레이어 " + player.getName() + "을(를) 저장된 부활 위치로 이동하지 못했습니다.");
+            if (retryCount < 5) {
+                Bukkit.getScheduler().runTaskLater(this,
+                        () -> finishRevival(player, retryCount + 1), 20L);
+            } else {
+                getLogger().severe("플레이어 " + player.getName() + "을(를) 부활 위치로 이동하지 못했습니다. 대기열은 유지됩니다.");
+            }
             return;
         }
 
-        // 위치 이동에 성공한 뒤에만 대기열에서 제거하고 생존 모드로 전환한다.
+        // 위치 이동과 생존 모드 전환을 확인한 다음에만 부활 기록을 제거한다.
+        if (player.getGameMode() != GameMode.SURVIVAL) {
+            completingRevivals.add(playerId);
+            try {
+                player.setGameMode(GameMode.SURVIVAL);
+            } finally {
+                completingRevivals.remove(playerId);
+            }
+        }
+
+        if (player.getGameMode() != GameMode.SURVIVAL) {
+            if (retryCount < 5) {
+                Bukkit.getScheduler().runTaskLater(this,
+                        () -> finishRevival(player, retryCount + 1), 20L);
+            } else {
+                getLogger().severe("플레이어 " + player.getName() + "의 생존 모드 전환이 거부됐습니다. 부활 대기열을 유지합니다.");
+            }
+            return;
+        }
+
         pendingRevivals.remove(playerId);
         savePendingRevivals();
-        if (player.getGameMode() != GameMode.SURVIVAL) {
-            player.setGameMode(GameMode.SURVIVAL);
-        }
     }
 
     private Location findVanillaFallbackRespawnLocation(Player player) {
@@ -753,6 +775,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @EventHandler
     public void onGameModeChange(PlayerGameModeChangeEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
+        if (completingRevivals.contains(playerId)) return;
+
         boolean pending = pendingRevivals.containsKey(playerId);
         boolean allSpectatorsRequired = isGameOver() && forceAllSpectatorsOnGameOver;
         if ((pending || allSpectatorsRequired) && event.getNewGameMode() != GameMode.SPECTATOR) {
@@ -853,6 +877,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 int oldAmount = remainingLives;
                 cancelAllDeathCountdowns();
                 preparingPendingPlayers.clear();
+                completingRevivals.clear();
                 loadSettings();
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
                         + "공유 목숨 설정이 다시 불러와졌습니다. 현재 목숨: "
