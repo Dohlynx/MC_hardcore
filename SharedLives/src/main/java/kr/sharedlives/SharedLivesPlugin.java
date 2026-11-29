@@ -1,7 +1,14 @@
 package kr.sharedlives;
 
-import net.md_5.bungee.api.ChatMessageType;
-import net.md_5.bungee.api.chat.TextComponent;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.event.PacketListenerAbstract;
+import com.github.retrooper.packetevents.event.PacketListenerPriority;
+import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
@@ -14,19 +21,21 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 public final class SharedLivesPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String PREFIX = ChatColor.GOLD + "[공유 목숨] " + ChatColor.RESET;
@@ -39,9 +48,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private boolean actionBarEnabled;
     private long actionBarIntervalTicks;
     private String actionBarFormat;
-    private long pauseAfterBedFailureTicks;
+    private volatile long actionBarQuietPeriodNanos;
     private BukkitTask actionBarTask;
-    private final Map<UUID, BukkitTask> actionBarPauseTasks = new HashMap<>();
+    private PacketListenerAbstract actionBarPacketListener;
+    private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
 
     @Override
     public void onEnable() {
@@ -58,6 +68,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         command.setExecutor(this);
         command.setTabCompleter(this);
 
+        registerActionBarPacketListener();
+
         if (isGameOver() && forceSpectatorOnGameOver) {
             Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
         }
@@ -70,10 +82,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             actionBarTask.cancel();
             actionBarTask = null;
         }
-        for (BukkitTask task : actionBarPauseTasks.values()) {
-            task.cancel();
+        if (actionBarPacketListener != null) {
+            PacketEvents.getAPI().getEventManager().unregisterListener(actionBarPacketListener);
+            actionBarPacketListener = null;
         }
-        actionBarPauseTasks.clear();
+        actionBarQuietUntilNanos.clear();
     }
 
     private void loadSettings() {
@@ -81,7 +94,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().addDefault("auto-respawn", true);
         getConfig().addDefault("display.action-bar.enabled", true);
         getConfig().addDefault("display.action-bar.interval-ticks", 20);
-        getConfig().addDefault("display.action-bar.pause-after-bed-failure-ticks", 100);
+        getConfig().addDefault("display.action-bar.quiet-period-ticks", 100);
         getConfig().addDefault("display.action-bar.format", "&e공유 목숨: &c%lives%");
         getConfig().options().copyDefaults(true);
 
@@ -92,8 +105,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         actionBarEnabled = getConfig().getBoolean("display.action-bar.enabled", true);
         actionBarIntervalTicks = Math.max(10L, getConfig().getLong("display.action-bar.interval-ticks", 20L));
-        pauseAfterBedFailureTicks = Math.max(0L,
-                getConfig().getLong("display.action-bar.pause-after-bed-failure-ticks", 100L));
+        long quietPeriodTicks = Math.max(0L,
+                getConfig().getLong("display.action-bar.quiet-period-ticks", 100L));
+        actionBarQuietPeriodNanos = TimeUnit.MILLISECONDS.toNanos(quietPeriodTicks * 50L);
 
         String defaultActionBarFormat = "&e공유 목숨: &c%lives%";
         String actionBarFormatFromConfig = getConfig().getString("display.action-bar.format",
@@ -129,46 +143,148 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         );
     }
 
+    private void registerActionBarPacketListener() {
+        actionBarPacketListener = new PacketListenerAbstract(PacketListenerPriority.MONITOR) {
+            @Override
+            public void onPacketSend(PacketSendEvent event) {
+                if (event.isCancelled() || event.getPacketType() != PacketType.Play.Server.ACTION_BAR) {
+                    return;
+                }
+
+                Object packetPlayer = event.getPlayer();
+                if (!(packetPlayer instanceof Player player)) {
+                    return;
+                }
+
+                // 원본 액션바 패킷은 취소하거나 수정하지 않는다.
+                // 마지막 원본 메시지가 전송된 시점부터 조용한 대기 시간을 다시 시작한다.
+                long quietUntil = System.nanoTime() + actionBarQuietPeriodNanos;
+                actionBarQuietUntilNanos.put(player.getUniqueId(), quietUntil);
+            }
+        };
+
+        PacketEvents.getAPI().getEventManager().registerListener(actionBarPacketListener);
+    }
+
     private void updateActionBar() {
         String message = actionBarFormat
                 .replace("%lives%", Integer.toString(remainingLives))
                 .replace("%death-cost%", Integer.toString(deathCost));
-        message = ChatColor.translateAlternateColorCodes('&', message);
+
+        long now = System.nanoTime();
+        Component actionBarComponent = parseLegacyActionBar(message);
 
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!player.isDead() && !actionBarPauseTasks.containsKey(player.getUniqueId())) {
-                player.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(message));
+            if (player.isDead()) {
+                continue;
             }
+
+            UUID playerId = player.getUniqueId();
+            Long quietUntil = actionBarQuietUntilNanos.get(playerId);
+            if (quietUntil != null) {
+                if (now < quietUntil) {
+                    continue;
+                }
+                actionBarQuietUntilNanos.remove(playerId, quietUntil);
+            }
+
+            // 자체 액션바는 PacketEvents 리스너를 우회해 보내므로
+            // 자기 자신을 원본 메시지로 감지해 대기 시간이 계속 초기화되지 않는다.
+            PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
+                    player, new WrapperPlayServerActionBar(actionBarComponent)
+            );
         }
     }
 
-    @EventHandler
-    public void onBedEnter(PlayerBedEnterEvent event) {
-        // 침대 진입에 실패하면 바닐라가 표시하는 안내 문구가 끝날 때까지
-        // 공유 목숨 액션바를 일시 중지한다.
-        if (event.getBedEnterResult() == PlayerBedEnterEvent.BedEnterResult.OK && !event.isCancelled()) {
-            return;
-        }
-        if (pauseAfterBedFailureTicks <= 0) return;
+    private Component parseLegacyActionBar(String text) {
+        Component result = Component.empty();
+        StringBuilder segment = new StringBuilder();
+        NamedTextColor color = NamedTextColor.WHITE;
+        EnumSet<TextDecoration> decorations = EnumSet.noneOf(TextDecoration.class);
 
-        UUID playerId = event.getPlayer().getUniqueId();
-        BukkitTask previousTask = actionBarPauseTasks.remove(playerId);
-        if (previousTask != null) {
-            previousTask.cancel();
-        }
-
-        BukkitTask resumeTask = Bukkit.getScheduler().runTaskLater(this, () -> {
-            actionBarPauseTasks.remove(playerId);
-            Player player = Bukkit.getPlayer(playerId);
-            if (player != null && player.isOnline() && !player.isDead() && actionBarEnabled) {
-                String message = actionBarFormat
-                        .replace("%lives%", Integer.toString(remainingLives))
-                        .replace("%death-cost%", Integer.toString(deathCost));
-                message = ChatColor.translateAlternateColorCodes('&', message);
-                player.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(message));
+        for (int i = 0; i < text.length(); i++) {
+            char current = text.charAt(i);
+            if (current != '&' || i + 1 >= text.length()) {
+                segment.append(current);
+                continue;
             }
-        }, pauseAfterBedFailureTicks);
-        actionBarPauseTasks.put(playerId, resumeTask);
+
+            char code = Character.toLowerCase(text.charAt(i + 1));
+            NamedTextColor nextColor = legacyColor(code);
+            boolean formattingCode = nextColor != null || "klmnor".indexOf(code) >= 0;
+            if (!formattingCode) {
+                segment.append(current);
+                continue;
+            }
+
+            result = appendActionBarSegment(result, segment, color, decorations);
+            segment.setLength(0);
+
+            if (nextColor != null) {
+                color = nextColor;
+                decorations.clear();
+            } else {
+                switch (code) {
+                    case 'k' -> decorations.add(TextDecoration.OBFUSCATED);
+                    case 'l' -> decorations.add(TextDecoration.BOLD);
+                    case 'm' -> decorations.add(TextDecoration.STRIKETHROUGH);
+                    case 'n' -> decorations.add(TextDecoration.UNDERLINED);
+                    case 'o' -> decorations.add(TextDecoration.ITALIC);
+                    case 'r' -> {
+                        color = NamedTextColor.WHITE;
+                        decorations.clear();
+                    }
+                    default -> { }
+                }
+            }
+            i++;
+        }
+
+        return appendActionBarSegment(result, segment, color, decorations);
+    }
+
+    private Component appendActionBarSegment(
+            Component result,
+            StringBuilder segment,
+            NamedTextColor color,
+            EnumSet<TextDecoration> decorations
+    ) {
+        if (segment.isEmpty()) {
+            return result;
+        }
+
+        Component part = Component.text(segment.toString()).color(color);
+        for (TextDecoration decoration : decorations) {
+            part = part.decorate(decoration);
+        }
+        return result.append(part);
+    }
+
+    private NamedTextColor legacyColor(char code) {
+        return switch (code) {
+            case '0' -> NamedTextColor.BLACK;
+            case '1' -> NamedTextColor.DARK_BLUE;
+            case '2' -> NamedTextColor.DARK_GREEN;
+            case '3' -> NamedTextColor.DARK_AQUA;
+            case '4' -> NamedTextColor.DARK_RED;
+            case '5' -> NamedTextColor.DARK_PURPLE;
+            case '6' -> NamedTextColor.GOLD;
+            case '7' -> NamedTextColor.GRAY;
+            case '8' -> NamedTextColor.DARK_GRAY;
+            case '9' -> NamedTextColor.BLUE;
+            case 'a' -> NamedTextColor.GREEN;
+            case 'b' -> NamedTextColor.AQUA;
+            case 'c' -> NamedTextColor.RED;
+            case 'd' -> NamedTextColor.LIGHT_PURPLE;
+            case 'e' -> NamedTextColor.YELLOW;
+            case 'f' -> NamedTextColor.WHITE;
+            default -> null;
+        };
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        actionBarQuietUntilNanos.remove(event.getPlayer().getUniqueId());
     }
 
     private void saveLives() {
