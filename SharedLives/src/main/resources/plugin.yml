@@ -1,0 +1,15 @@
+name: SharedLives
+version: 1.0.0
+main: kr.sharedlives.SharedLivesPlugin
+api-version: '26.3'
+author: OpenAI
+description: 서버 전체가 공유하는 목숨을 관리하는 하드코어 플러그인
+commands:
+  sharedlives:
+    description: 공유 목숨 확인 및 관리
+    usage: /lives [set/add/remove/reset/reload]
+    aliases: [lives]
+permissions:
+  sharedlives.admin:
+    description: 공유 목숨을 변경하고 플러그인을 관리할 권한
+    default: op
