@@ -1,0 +1,51 @@
+name: Release SharedLives
+
+on:
+  create:
+    branches:
+      - 'release/**'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Verify plugin and tests
+        working-directory: SharedLives
+        run: mvn --batch-mode clean verify
+      - name: Read release version
+        id: release
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF#refs/heads/release/}"
+          VERSION="${TAG#v}"
+          POM_VERSION="$(python3 -c "import xml.etree.ElementTree as ET; r=ET.parse('SharedLives/pom.xml').getroot(); print(r.find('{*}version').text)")"
+          if [ "$VERSION" != "$POM_VERSION" ]; then
+            echo "Release branch version $VERSION does not match pom.xml version $POM_VERSION"
+            exit 1
+          fi
+          JAR="SharedLives/target/SharedLives-$VERSION.jar"
+          test -f "$JAR"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "jar=$JAR" >> "$GITHUB_OUTPUT"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: SharedLives ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: ${{ steps.release.outputs.jar }}
