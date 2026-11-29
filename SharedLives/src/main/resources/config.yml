@@ -17,5 +17,7 @@ display:
     format: "&e공유 목숨: &c%lives%"
 
 game-over:
-  # 목숨이 0개가 되면 접속 중인 플레이어와 이후 접속하는 플레이어를 관전 모드로 전환
-  force-spectator: true
+  # 목숨이 0개가 되면 모든 플레이어를 관전 모드로 전환할지 여부
+  # false: 그 시점부터 사망한 플레이어만 관전 모드로 전환 (기본값)
+  # true: 접속 중인 플레이어와 이후 접속하는 플레이어도 모두 관전 모드로 전환
+  force-all-spectators: false
