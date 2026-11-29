@@ -1,0 +1,72 @@
+package kr.sharedlives;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class RevivalAllocatorTest {
+    private static final class Ticket {
+        private boolean funded;
+
+        private Ticket(boolean funded) {
+            this.funded = funded;
+        }
+    }
+
+    @Test
+    void allocatesOnlyTheOldestWaiterWhenOneLifeIsAvailable() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(first, new Ticket(false));
+        queue.put(second, new Ticket(false));
+
+        List<UUID> allocated = RevivalAllocator.allocateOldest(
+                queue, 1, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+
+        assertEquals(List.of(first), allocated);
+        assertTrue(queue.get(first).funded);
+        assertFalse(queue.get(second).funded);
+    }
+
+    @Test
+    void allocatesMultipleLivesInFifoOrderAndSkipsAlreadyFundedTickets() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        UUID third = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(first, new Ticket(true));
+        queue.put(second, new Ticket(false));
+        queue.put(third, new Ticket(false));
+
+        List<UUID> allocated = RevivalAllocator.allocateOldest(
+                queue, 2, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+
+        assertEquals(List.of(second, third), allocated);
+        assertTrue(queue.get(first).funded);
+        assertTrue(queue.get(second).funded);
+        assertTrue(queue.get(third).funded);
+    }
+
+    @Test
+    void doesNotAllocateOrChangeTicketsWhenNoLivesAreAvailable() {
+        UUID first = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(first, new Ticket(false));
+
+        List<UUID> allocated = RevivalAllocator.allocateOldest(
+                queue, 0, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+
+        assertTrue(allocated.isEmpty());
+        assertFalse(queue.get(first).funded);
+    }
+}
