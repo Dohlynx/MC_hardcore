@@ -38,12 +38,17 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "jar=$JAR" >> "$GITHUB_OUTPUT"
+      - name: Generate SHA-256 checksum
+        shell: bash
+        run: sha256sum "${{ steps.release.outputs.jar }}" > "${{ steps.release.outputs.jar }}.sha256"
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           name: SharedLives ${{ steps.release.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: SharedLives/CHANGELOG.md
           fail_on_unmatched_files: true
-          files: ${{ steps.release.outputs.jar }}
+          files: |
+            ${{ steps.release.outputs.jar }}
+            ${{ steps.release.outputs.jar }}.sha256
