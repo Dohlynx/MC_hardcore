@@ -4,9 +4,6 @@ starting-lives: 3
 # 사망할 때 차감할 공유 목숨 수 (0이면 차감하지 않음)
 death-cost: 1
 
-# 공유 목숨이 남아 있으면 사망 후 자동으로 부활
-auto-respawn: true
-
 # 화면 아래쪽 액션바에 공유 목숨을 표시
 display:
   action-bar:
