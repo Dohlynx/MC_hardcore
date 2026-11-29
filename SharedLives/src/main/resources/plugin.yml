@@ -9,5 +9,5 @@ depend:
 commands:
   sharedlives:
     description: 공유 목숨 확인 및 관리
-    usage: /lives [set/add/remove/reset/reload]
+    usage: /lives [set/add/remove/reset/reload/gameover]
     aliases: [lives]
