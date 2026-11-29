@@ -94,7 +94,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         reloadConfig();
         getConfig().addDefault("auto-respawn", true);
         getConfig().addDefault("display.action-bar.enabled", true);
-        getConfig().addDefault("display.action-bar.interval-ticks", 20);
+        getConfig().addDefault("display.action-bar.interval-ticks", 2);
         getConfig().addDefault("display.action-bar.quiet-period-ticks", 100);
         getConfig().addDefault("display.action-bar.format", "&e공유 목숨: &c%lives%");
         getConfig().options().copyDefaults(true);
@@ -319,7 +319,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         saveLives();
 
         if (previous > 0 && remainingLives == 0) {
-            Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했다. 게임이 종료되었다.");
+            Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했습니다. 게임이 종료되었습니다.");
             if (forceSpectatorOnGameOver) {
                 Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
             }
@@ -348,10 +348,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         if (deathCost > 0) {
             setLives((int) Math.max(0L, (long) remainingLives - deathCost));
             Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
-                    + " 님이 사망했다. " + ChatColor.WHITE + before + " → " + remainingLives + "개 남았다.");
+                    + "님이 사망했습니다. " + ChatColor.WHITE + before + " → " + remainingLives + "개 남았습니다.");
         } else {
             Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
-                    + " 님이 사망했다. 목숨 차감 설정이 0이므로 공유 목숨은 유지된다.");
+                    + "님이 사망했습니다. 목숨 차감 설정이 0이므로 공유 목숨은 유지됩니다.");
         }
 
         if (isGameOver() || !autoRespawn) return;
@@ -370,7 +370,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     player.setGameMode(GameMode.SURVIVAL);
                 }
                 player.sendMessage(PREFIX + ChatColor.GREEN
-                        + "공유 목숨이 남아 있어 자동으로 부활했다. 남은 목숨: " + remainingLives);
+                        + "공유 목숨이 남아 있어 자동으로 부활했습니다. 남은 목숨: " + remainingLives + "개");
             });
         } catch (RuntimeException exception) {
             getLogger().severe("플레이어 " + player.getName() + " 자동 부활 처리에 실패했다: "
@@ -394,7 +394,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         if (isGameOver() && forceSpectatorOnGameOver && event.getNewGameMode() != GameMode.SPECTATOR) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(PREFIX + ChatColor.RED
-                    + "공유 목숨이 모두 소진되어 관전 모드만 사용할 수 있다.");
+                    + "공유 목숨이 모두 소진되어 관전 모드만 사용할 수 있습니다.");
         }
     }
 
@@ -406,7 +406,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         String action = args[0].toLowerCase(Locale.ROOT);
-        String actor = sender instanceof Player ? sender.getName() : "서버";
 
         switch (action) {
             case "set":
@@ -419,25 +418,25 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 Integer amount = parseAmount(args[1]);
                 if (amount == null || ((action.equals("add") || action.equals("remove")) && amount == 0)) {
                     sender.sendMessage(PREFIX + ChatColor.RED
-                            + "0 이상의 정수를 입력해야 한다. add/remove는 1 이상이어야 한다.");
+                            + "0 이상의 정수를 입력해야 합니다. add/remove는 1 이상이어야 합니다.");
                     return true;
                 }
 
                 int oldAmount = remainingLives;
                 if (action.equals("set")) {
                     setLives(amount);
-                    Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + actor
-                            + "님이 공유 목숨을 " + remainingLives + "개로 설정했다. ("
+                    Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
+                            + "공유 목숨을 " + remainingLives + "개로 설정했습니다. ("
                             + oldAmount + " → " + remainingLives + ")");
                 } else if (action.equals("add")) {
                     setLives((int) Math.min(Integer.MAX_VALUE, (long) remainingLives + amount));
-                    Bukkit.broadcastMessage(PREFIX + ChatColor.GREEN + actor
-                            + "님이 공유 목숨을 " + amount + "개 추가했다. ("
+                    Bukkit.broadcastMessage(PREFIX + ChatColor.GREEN
+                            + "공유 목숨 " + amount + "개를 추가했습니다. ("
                             + oldAmount + " → " + remainingLives + ")");
                 } else {
                     setLives((int) Math.max(0L, (long) remainingLives - amount));
-                    Bukkit.broadcastMessage(PREFIX + ChatColor.RED + actor
-                            + "님이 공유 목숨을 " + amount + "개 차감했다. ("
+                    Bukkit.broadcastMessage(PREFIX + ChatColor.RED
+                            + "공유 목숨 " + amount + "개를 차감했습니다. ("
                             + oldAmount + " → " + remainingLives + ")");
                 }
                 return true;
@@ -446,15 +445,16 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 int oldAmount = remainingLives;
                 int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
                 setLives(startingLives);
-                Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + actor
-                        + "님이 공유 목숨을 초기화했다. (" + oldAmount + " → " + remainingLives + ")");
+                Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
+                        + "공유 목숨을 초기화했습니다. (" + oldAmount + " → " + remainingLives + ")");
                 return true;
             }
             case "reload": {
                 int oldAmount = remainingLives;
                 loadSettings();
-                Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + actor
-                        + "님이 공유 목숨 설정을 다시 불러왔다. 현재 목숨: " + oldAmount + " → " + remainingLives);
+                Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
+                        + "공유 목숨 설정을 다시 불러왔습니다. 현재 목숨: "
+                        + oldAmount + " → " + remainingLives + "개입니다.");
                 if (isGameOver() && forceSpectatorOnGameOver) {
                     Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
                 }
@@ -468,8 +468,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void sendStatus(CommandSender sender) {
-        sender.sendMessage(PREFIX + ChatColor.WHITE + "남은 공유 목숨: " + ChatColor.GREEN + remainingLives);
-        sender.sendMessage(PREFIX + ChatColor.GRAY + "사망 시 차감: " + deathCost);
+        sender.sendMessage(PREFIX + ChatColor.WHITE + "남은 공유 목숨: " + ChatColor.GREEN + remainingLives + "개");
+        sender.sendMessage(PREFIX + ChatColor.GRAY + "사망 시 차감: " + deathCost + "개");
     }
 
     private Integer parseAmount(String raw) {
