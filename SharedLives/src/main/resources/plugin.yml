@@ -9,7 +9,3 @@ commands:
     description: 공유 목숨 확인 및 관리
     usage: /lives [set/add/remove/reset/reload]
     aliases: [lives]
-permissions:
-  sharedlives.admin:
-    description: 공유 목숨을 변경하고 플러그인을 관리할 권한
-    default: op
