@@ -154,7 +154,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
         deathCost = Math.max(0, getConfig().getInt("death-cost", 1));
         forceAllSpectatorsOnGameOver = getConfig().getBoolean("game-over.force-all-spectators", false);
-        loadPendingRevivals();
 
         actionBarEnabled = getConfig().getBoolean("display.action-bar.enabled", true);
         long configuredIntervalTicks = getConfig().getLong("display.action-bar.interval-ticks", 2L);
@@ -165,12 +164,17 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
         actionBarIntervalTicks = Math.max(1L, configuredIntervalTicks);
         long quietPeriodTicks = Math.max(0L,
-                getConfig().getLong("display.action-bar.quiet-period-ticks", 100L));
+                Math.min(1_728_000L, getConfig().getLong("display.action-bar.quiet-period-ticks", 100L)));
         actionBarQuietPeriodNanos = TimeUnit.MILLISECONDS.toNanos(quietPeriodTicks * 50L);
 
         String defaultActionBarFormat = "&e공유 목숨: &c%lives%";
         String actionBarFormatFromConfig = getConfig().getString("display.action-bar.format",
                 defaultActionBarFormat);
+        if (actionBarFormatFromConfig == null || actionBarFormatFromConfig.isBlank()) {
+            getLogger().warning("display.action-bar.format이 비어 있어 기본 문구를 사용합니다.");
+            actionBarFormatFromConfig = defaultActionBarFormat;
+            getConfig().set("display.action-bar.format", defaultActionBarFormat);
+        }
         String previousDefaultActionBarFormat =
                 "&e공유 목숨: &c%lives% &7| 사망 시 -%death-cost%";
         // 기존 버전의 기본 문구를 사용 중이었다면 새 기본 문구로 자동 변경한다.
@@ -185,8 +189,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         } else {
             remainingLives = Math.max(0, getConfig().getInt("remaining-lives", startingLives));
         }
-        saveLives();
-        saveConfig();
+
+        loadPendingRevivals();
         restartActionBarTask();
     }
 
@@ -356,12 +360,34 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     @EventHandler
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        Player player = event.getEntity();
+        int previousLives = remainingLives;
+
+        if (previousLives > 0 && deathCost > 0) {
+            setLives((int) Math.max(0L, (long) remainingLives - deathCost));
+            Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
+                    + "님이 사망했습니다. " + ChatColor.WHITE
+                    + previousLives + " → " + remainingLives + "개 남았습니다.");
+        } else if (previousLives > 0) {
+            Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
+                    + "님이 사망했습니다. 목숨 차감 설정이 0이므로 공유 목숨은 유지됩니다.");
+        } else {
+            Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
+                    + "님이 사망했습니다. 부활 대기열에 등록됐습니다.");
+        }
+
+        // 먼저 사망한 대기자에게 목숨을 배정하고 난 뒤 현재 사망자를 뒤에 넣는다.
+        // 사망 후 남은 목숨이 1개 이상이면 현재 플레이어는 부활권을 확보한 상태다.
+        queueRevival(player, remainingLives > 0);
+    }
+
+    @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         actionBarQuietUntilNanos.remove(playerId);
         cancelDeathCountdown(playerId);
         // 대기열과 배정된 부활권은 유지해 재접속 때 이어서 처리한다.
-        savePendingRevivals();
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -374,15 +400,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         savePendingRevivals();
     }
 
-    private void saveLives() {
-        getConfig().set("remaining-lives", remainingLives);
-        saveConfig();
-    }
-
     private int setLives(int newAmount) {
         int previous = remainingLives;
         remainingLives = Math.max(0, newAmount);
-        saveLives();
 
         if (previous > 0 && remainingLives == 0) {
             Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했습니다. 게임이 종료됐습니다.");
@@ -392,7 +412,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
-        return remainingLives > 0 ? fundPendingRevivals() : 0;
+        int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
+        savePendingRevivals();
+        return fundedCount;
     }
 
     private boolean isGameOver() {
@@ -456,6 +478,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void savePendingRevivals() {
+        getConfig().set("remaining-lives", remainingLives);
         List<String> order = new ArrayList<>();
         getConfig().set("game-over.pending-data", null);
 
@@ -496,32 +519,25 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private int fundPendingRevivals() {
         if (remainingLives <= 0 || pendingRevivals.isEmpty()) return 0;
 
-        int fundedCount = 0;
-        for (Map.Entry<UUID, RevivalEntry> pending : pendingRevivals.entrySet()) {
-            if (remainingLives <= 0) break;
+        List<UUID> fundedPlayers = RevivalAllocator.allocateOldest(
+                pendingRevivals, remainingLives,
+                entry -> entry.funded,
+                entry -> entry.funded = true
+        );
+        remainingLives -= fundedPlayers.size();
 
-            RevivalEntry entry = pending.getValue();
-            if (entry.funded) continue;
-
-            entry.funded = true;
-            remainingLives--;
-            fundedCount++;
-
-            Player player = Bukkit.getPlayer(pending.getKey());
+        for (UUID playerId : fundedPlayers) {
+            Player player = Bukkit.getPlayer(playerId);
             if (player != null && player.isOnline()) {
                 preparePendingPlayer(player);
             }
         }
-
-        if (fundedCount > 0) {
-            saveLives();
-            savePendingRevivals();
-        }
-        return fundedCount;
+        return fundedPlayers.size();
     }
 
     private void resumePendingRevivals() {
-        if (remainingLives > 0) fundPendingRevivals();
+        int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
+        if (funded > 0) savePendingRevivals();
 
         for (UUID playerId : new ArrayList<>(pendingRevivals.keySet())) {
             Player player = Bukkit.getPlayer(playerId);
@@ -728,6 +744,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         if (pendingRevivals.containsKey(playerId)) {
+            int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
+            if (funded > 0) savePendingRevivals();
             preparePendingPlayer(player);
         }
     }
@@ -833,6 +851,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
             case "reload": {
                 int oldAmount = remainingLives;
+                cancelAllDeathCountdowns();
+                preparingPendingPlayers.clear();
                 loadSettings();
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
                         + "공유 목숨 설정이 다시 불러와졌습니다. 현재 목숨: "
