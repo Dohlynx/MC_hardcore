@@ -7,6 +7,15 @@ death-cost: 1
 # 공유 목숨이 남아 있으면 사망 후 자동으로 부활
 auto-respawn: true
 
+# 화면 아래쪽 액션바에 공유 목숨을 계속 표시
+display:
+  action-bar:
+    enabled: true
+    # 표시 갱신 주기 (20틱 = 1초)
+    interval-ticks: 20
+    # 사용 가능한 변수: %lives%, %death-cost%
+    format: "&e공유 목숨: &c%lives% &7| 사망 시 -%death-cost%"
+
 game-over:
   # 목숨이 0개가 되면 접속 중인 플레이어와 이후 접속하는 플레이어를 관전 모드로 전환
   force-spectator: true
