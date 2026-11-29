@@ -1,0 +1,9 @@
+# 최초 설치 시 사용할 공유 목숨 수
+starting-lives: 3
+
+# 플레이어가 사망할 때 차감할 공유 목숨 수 (0이면 차감하지 않음)
+death-cost: 1
+
+game-over:
+  # 목숨이 0개가 되면 접속 중인 플레이어와 이후 접속하는 플레이어를 관전 모드로 전환
+  force-spectator: true
