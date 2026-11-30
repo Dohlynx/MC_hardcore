@@ -104,6 +104,27 @@ class RevivalAllocatorTest {
     }
 
     @Test
+    void detectsGameOverAfterReservedRevivalTicketsConsumeTheLastLife() {
+        UUID waiter = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(waiter, new Ticket(false));
+
+        int remainingLives = 1;
+        List<UUID> funded = RevivalAllocator.allocateOldest(
+                queue, remainingLives, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+        remainingLives -= funded.size();
+
+        assertEquals(List.of(waiter), funded);
+        assertEquals(0, remainingLives);
+        assertTrue(RevivalAllocator.shouldAnnounceGameOver(2, remainingLives));
+        assertTrue(RevivalAllocator.shouldAnnounceGameOver(1, 0));
+        assertFalse(RevivalAllocator.shouldAnnounceGameOver(2, 1));
+        assertFalse(RevivalAllocator.shouldAnnounceGameOver(0, 0));
+        assertFalse(RevivalAllocator.shouldAnnounceGameOver(0, 5));
+    }
+
+    @Test
     void doesNotAllocateOrChangeTicketsWhenNoLivesAreAvailable() {
         UUID first = UUID.randomUUID();
         LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();

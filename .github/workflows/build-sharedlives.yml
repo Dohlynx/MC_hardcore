@@ -2,7 +2,7 @@ name: Build SharedLives
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master, fix/respawn-client-sync ]
+    branches: [ main, master, optimize/sharedlives-audit-1.1.6 ]
     paths:
       - 'SharedLives/**'
       - '.github/workflows/build-sharedlives.yml'
@@ -22,5 +22,5 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v7
         with:
-          name: SharedLives-1.1.5
-          path: SharedLives/target/SharedLives-1.1.5.jar
+          name: SharedLives-1.1.6
+          path: SharedLives/target/SharedLives-1.1.6.jar
