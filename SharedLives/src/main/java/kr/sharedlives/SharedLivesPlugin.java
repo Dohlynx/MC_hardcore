@@ -1192,8 +1192,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 } else if (action.equals("add")) {
                     int funded = setLives((int) Math.min(Integer.MAX_VALUE, (long) remainingLives + amount));
                     Bukkit.broadcastMessage(PREFIX + ChatColor.GREEN
-                            + "공유 목숨 " + amount + "개가 추가됐습니다. 남은 공유 목숨: "
-                            + remainingLives + "개입니다."
+                            + "공유 목숨 " + amount + "개가 추가됐습니다. ("
+                            + oldAmount + " → " + remainingLives + ")"
                             + (funded > 0 ? " 부활 대기자 " + funded + "명에게 부활권을 배정했습니다." : ""));
                 } else {
                     int funded = setLives((int) Math.max(0L, (long) remainingLives - amount));
