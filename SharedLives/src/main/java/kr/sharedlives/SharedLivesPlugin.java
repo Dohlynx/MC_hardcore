@@ -552,15 +552,17 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         int previous = remainingLives;
         remainingLives = Math.max(0, newAmount);
 
-        if (previous > 0 && remainingLives == 0) {
+        // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
+        int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
+
+        // 대기자에게 부활권을 예약한 뒤 최종 잔액을 기준으로 게임 종료 전환을 판정한다.
+        if (RevivalAllocator.shouldAnnounceGameOver(previous, remainingLives)) {
             Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했습니다. 게임이 종료됐습니다.");
             if (forceAllSpectatorsOnGameOver) {
                 Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
             }
         }
 
-        // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
-        int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
         if (previous != remainingLives) {
             // 주기 갱신을 기다리지 않고 목숨 수가 바뀐 즉시 표시한다.
             updateActionBar();
