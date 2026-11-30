@@ -31,6 +31,7 @@ import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -106,6 +107,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private int remainingLives;
     private int deathCost;
     private boolean forceAllSpectatorsOnGameOver;
+    private boolean immediateRespawnEnabled;
+    private final Map<UUID, Boolean> previousImmediateRespawnRules = new HashMap<>();
 
     private boolean actionBarEnabled;
     private long actionBarIntervalTicks;
@@ -159,6 +162,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
         unregisterActionBarPacketListener();
         actionBarQuietUntilNanos.clear();
+        restoreImmediateRespawnRules();
     }
 
     private void loadSettings() {
@@ -177,6 +181,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().set("auto-respawn", null);
         getConfig().set("game-over.force-spectator", null);
         getConfig().addDefault("game-over.force-all-spectators", false);
+        getConfig().addDefault("respawn.immediate-respawn", true);
         getConfig().addDefault("display.action-bar.enabled", true);
         getConfig().addDefault("display.action-bar.interval-ticks", 2);
         getConfig().addDefault("display.action-bar.quiet-period-ticks", 100);
@@ -187,6 +192,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().set("starting-lives", startingLives);
         deathCost = Math.max(0, getConfig().getInt("death-cost", 1));
         forceAllSpectatorsOnGameOver = getConfig().getBoolean("game-over.force-all-spectators", false);
+        immediateRespawnEnabled = getConfig().getBoolean("respawn.immediate-respawn", true);
 
         actionBarEnabled = getConfig().getBoolean("display.action-bar.enabled", true);
         int intervalConfigVersion = getConfig().getInt(
@@ -232,6 +238,45 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         loadPendingRevivals();
         restartActionBarTask();
         syncActionBarPacketListener();
+        syncImmediateRespawnRules();
+    }
+
+    private void syncImmediateRespawnRules() {
+        for (World world : Bukkit.getWorlds()) {
+            syncImmediateRespawnRule(world);
+        }
+    }
+
+    private void syncImmediateRespawnRule(World world) {
+        if (immediateRespawnEnabled) {
+            previousImmediateRespawnRules.putIfAbsent(
+                    world.getUID(), Boolean.TRUE.equals(world.getGameRuleValue(GameRule.IMMEDIATE_RESPAWN))
+            );
+            if (!Boolean.TRUE.equals(world.getGameRuleValue(GameRule.IMMEDIATE_RESPAWN))) {
+                world.setGameRule(GameRule.IMMEDIATE_RESPAWN, true);
+            }
+            return;
+        }
+
+        Boolean previousValue = previousImmediateRespawnRules.remove(world.getUID());
+        if (previousValue != null) {
+            world.setGameRule(GameRule.IMMEDIATE_RESPAWN, previousValue);
+        }
+    }
+
+    private void restoreImmediateRespawnRules() {
+        for (World world : Bukkit.getWorlds()) {
+            Boolean previousValue = previousImmediateRespawnRules.remove(world.getUID());
+            if (previousValue != null) {
+                world.setGameRule(GameRule.IMMEDIATE_RESPAWN, previousValue);
+            }
+        }
+        previousImmediateRespawnRules.clear();
+    }
+
+    @EventHandler
+    public void onWorldLoad(WorldLoadEvent event) {
+        syncImmediateRespawnRule(event.getWorld());
     }
 
     private void restartActionBarTask() {
@@ -467,12 +512,21 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
-        RevivalEntry entry = pendingRevivals.get(event.getPlayer().getUniqueId());
+        Player player = event.getPlayer();
+        UUID playerId = player.getUniqueId();
+        RevivalEntry entry = pendingRevivals.get(playerId);
         if (entry == null) return;
 
-        // 바닐라가 계산한 최종 위치를 저장한다. 침대/앵커가 없으면 respawn_radius가 반영된 월드 스폰이다.
+        // 클라이언트가 정상적인 리스폰 요청을 보낸 뒤 바닐라가 계산한 최종 위치를 저장한다.
         entry.position = SavedPosition.from(event.getRespawnLocation());
         savePendingRevivals();
+
+        // 리스폰 패킷 처리가 끝난 다음 틱에 관전 전환을 진행한다.
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (player.isOnline() && pendingRevivals.containsKey(playerId)) {
+                preparePendingPlayer(player);
+            }
+        });
     }
 
     private int setLives(int newAmount) {
@@ -746,53 +800,26 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void preparePendingPlayer(Player player) {
         UUID playerId = player.getUniqueId();
+        if (!player.isOnline() || !pendingRevivals.containsKey(playerId) || player.isDead()) return;
         if (!preparingPendingPlayers.add(playerId)) return;
 
-        BukkitTask firstTask = Bukkit.getScheduler().runTask(this, () -> {
+        // 사망 상태에서 서버 API로 강제 respawn하지 않는다.
+        // immediate-respawn 규칙 또는 플레이어의 Respawn 입력으로 정상적인 PlayerRespawnEvent가 발생해야 한다.
+        BukkitTask task = Bukkit.getScheduler().runTask(this, () -> {
             preparationTasks.remove(playerId);
-            if (!player.isOnline() || !pendingRevivals.containsKey(playerId)) {
-                preparingPendingPlayers.remove(playerId);
-                return;
+            preparingPendingPlayers.remove(playerId);
+            if (!player.isOnline() || player.isDead()) return;
+
+            RevivalEntry entry = pendingRevivals.get(playerId);
+            if (entry == null) return;
+
+            if (player.getGameMode() != GameMode.SPECTATOR) {
+                player.setGameMode(GameMode.SPECTATOR);
             }
 
-            boolean[] respawnedByPlugin = {false};
-            try {
-                // 사망 화면을 닫아 관전 상태로 만들고, 카운트다운 동안 자유롭게 날아다닐 수 있게 한다.
-                if (player.isDead()) {
-                    player.spigot().respawn();
-                    respawnedByPlugin[0] = true;
-                }
-            } catch (RuntimeException exception) {
-                preparingPendingPlayers.remove(playerId);
-                getLogger().warning("플레이어 " + player.getName() + "의 관전 전환에 실패했습니다: "
-                        + exception.getMessage());
-                return;
-            }
-
-            BukkitTask secondTask = Bukkit.getScheduler().runTask(this, () -> {
-                preparationTasks.remove(playerId);
-                preparingPendingPlayers.remove(playerId);
-                if (!player.isOnline()) return;
-
-                RevivalEntry entry = pendingRevivals.get(playerId);
-                if (entry == null) return;
-
-                // 강제로 respawn시킨 직후 실제 좌표를 보완 저장한다.
-                // 이미 관전 중인 구버전 기록은 카메라 위치를 저장하지 않고 기본 부활 위치를 계산한다.
-                if (entry.position == null && respawnedByPlugin[0] && !player.isDead()) {
-                    entry.position = SavedPosition.from(player.getLocation());
-                    savePendingRevivals();
-                }
-
-                if (player.getGameMode() != GameMode.SPECTATOR) {
-                    player.setGameMode(GameMode.SPECTATOR);
-                }
-
-                if (entry.funded) startDeathCountdown(player);
-            });
-            preparationTasks.put(playerId, secondTask);
+            if (entry.funded) startDeathCountdown(player);
         });
-        preparationTasks.put(playerId, firstTask);
+        preparationTasks.put(playerId, task);
     }
 
     private void cancelAllPreparationTasks() {
@@ -842,13 +869,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         RevivalEntry entry = pendingRevivals.get(player.getUniqueId());
         if (entry == null || !entry.funded) return;
 
-        try {
-            if (player.isDead()) player.spigot().respawn();
-            Bukkit.getScheduler().runTask(this, () -> finishRevival(player, 0));
-        } catch (RuntimeException exception) {
-            getLogger().severe("플레이어 " + player.getName() + " 부활 처리에 실패했습니다: "
-                    + exception.getMessage());
+        if (player.isDead()) {
+            // 리스폰 입력이 아직 처리되지 않았다면 PlayerRespawnEvent에서 준비 절차를 다시 시작한다.
+            preparePendingPlayer(player);
+            return;
         }
+
+        Bukkit.getScheduler().runTask(this, () -> finishRevival(player, 0));
     }
 
     private void finishRevival(Player player, int retryCount) {
