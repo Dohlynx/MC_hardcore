@@ -81,15 +81,23 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         private boolean funded;
         private boolean forcedAlive;
         private SavedPosition position;
+        private GameMode returnGameMode;
 
         private RevivalEntry(boolean funded, SavedPosition position) {
-            this(funded, position, false);
+            this(funded, position, false, null);
         }
 
         private RevivalEntry(boolean funded, SavedPosition position, boolean forcedAlive) {
+            this(funded, position, forcedAlive, GameMode.SURVIVAL);
+        }
+
+        private RevivalEntry(
+                boolean funded, SavedPosition position, boolean forcedAlive, GameMode returnGameMode
+        ) {
             this.funded = funded;
             this.position = position;
             this.forcedAlive = forcedAlive;
+            this.returnGameMode = returnGameMode;
         }
     }
 
@@ -449,7 +457,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             if (!pendingRevivals.containsKey(playerId)) {
                 // 전체 관전으로 전환된 생존자는 사망 대기자와 구분해 모드 해제 시 복구한다.
                 pendingRevivals.put(playerId,
-                        new RevivalEntry(false, SavedPosition.from(player.getLocation()), true));
+                        new RevivalEntry(false, SavedPosition.from(player.getLocation()), true,
+                                player.getGameMode() == GameMode.SPECTATOR
+                                        ? GameMode.SURVIVAL : player.getGameMode()));
             }
             if (player.isDead()) {
                 preparePendingPlayer(player);
@@ -485,16 +495,17 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return;
         }
 
-        if (player.getGameMode() != GameMode.SURVIVAL) {
+        GameMode returnMode = entry.returnGameMode == null ? GameMode.SURVIVAL : entry.returnGameMode;
+        if (player.getGameMode() != returnMode) {
             completingRevivals.add(playerId);
             try {
-                player.setGameMode(GameMode.SURVIVAL);
+                player.setGameMode(returnMode);
             } finally {
                 completingRevivals.remove(playerId);
             }
         }
 
-        if (player.getGameMode() == GameMode.SURVIVAL) {
+        if (player.getGameMode() == returnMode) {
             pendingRevivals.remove(playerId);
             savePendingRevivals();
         } else {
@@ -522,7 +533,17 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                             (float) getConfig().getDouble(base + ".pitch"));
                 }
                 boolean forcedAlive = getConfig().getBoolean(base + ".forced-alive", false);
-                pendingRevivals.put(playerId, new RevivalEntry(funded, position, forcedAlive));
+                GameMode returnGameMode = null;
+                String rawGameMode = getConfig().getString(base + ".return-game-mode");
+                if (rawGameMode != null) {
+                    try {
+                        returnGameMode = GameMode.valueOf(rawGameMode.toUpperCase(Locale.ROOT));
+                    } catch (IllegalArgumentException exception) {
+                        getLogger().warning("잘못된 부활 복귀 게임 모드입니다: " + rawGameMode);
+                    }
+                }
+                pendingRevivals.put(playerId,
+                        new RevivalEntry(funded, position, forcedAlive, returnGameMode));
             } catch (IllegalArgumentException exception) {
                 getLogger().warning("config.yml의 game-over.pending-order에 잘못된 UUID가 있습니다: " + rawId);
             }
@@ -553,6 +574,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             String base = "game-over.pending-data." + playerId;
             getConfig().set(base + ".funded", entry.funded);
             getConfig().set(base + ".forced-alive", entry.forcedAlive);
+            if (entry.returnGameMode != null) {
+                getConfig().set(base + ".return-game-mode", entry.returnGameMode.name());
+            }
             if (entry.position != null) {
                 getConfig().set(base + ".world", entry.position.worldName);
                 getConfig().set(base + ".x", entry.position.x);
@@ -578,6 +602,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
         // 이 플레이어가 실제로 사망한 경우에는 전체 관전 설정으로 만들어진 임시 기록이 아니다.
         entry.forcedAlive = false;
+        entry.returnGameMode = null;
         savePendingRevivals();
         preparePendingPlayer(player);
     }
@@ -752,17 +777,19 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return;
         }
 
-        // 위치 이동과 생존 모드 전환을 확인한 다음에만 부활 기록을 제거한다.
-        if (player.getGameMode() != GameMode.SURVIVAL) {
+        // 사망자 부활은 서바이벌로, 전체 관전에서 복귀하는 생존자는 기존 게임 모드로 돌린다.
+        GameMode returnMode = entry.forcedAlive && entry.returnGameMode != null
+                ? entry.returnGameMode : GameMode.SURVIVAL;
+        if (player.getGameMode() != returnMode) {
             completingRevivals.add(playerId);
             try {
-                player.setGameMode(GameMode.SURVIVAL);
+                player.setGameMode(returnMode);
             } finally {
                 completingRevivals.remove(playerId);
             }
         }
 
-        if (player.getGameMode() != GameMode.SURVIVAL) {
+        if (player.getGameMode() != returnMode) {
             if (retryCount < 5) {
                 Bukkit.getScheduler().runTaskLater(this,
                         () -> finishRevival(player, retryCount + 1), 20L);
@@ -832,7 +859,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         if (isGameOver() && forceAllSpectatorsOnGameOver && !pendingRevivals.containsKey(playerId)) {
             pendingRevivals.put(playerId,
-                    new RevivalEntry(false, SavedPosition.from(player.getLocation()), true));
+                    new RevivalEntry(false, SavedPosition.from(player.getLocation()), true,
+                            player.getGameMode() == GameMode.SPECTATOR
+                                    ? GameMode.SURVIVAL : player.getGameMode()));
             savePendingRevivals();
         }
 
@@ -955,7 +984,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             case "reload": {
                 int oldAmount = remainingLives;
                 cancelAllDeathCountdowns();
-                preparingPendingPlayers.clear();
                 completingRevivals.clear();
                 loadSettings();
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
