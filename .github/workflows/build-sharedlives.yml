@@ -2,7 +2,7 @@ name: Build SharedLives
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, fix/respawn-client-sync ]
     paths:
       - 'SharedLives/**'
       - '.github/workflows/build-sharedlives.yml'
