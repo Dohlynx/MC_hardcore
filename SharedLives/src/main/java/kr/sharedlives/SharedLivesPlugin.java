@@ -165,6 +165,16 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void loadSettings() {
         reloadConfig();
+
+        int configVersion = getConfig().getInt("config-version", 0);
+        boolean hasStartingLives = getConfig().contains("starting-lives");
+        int configuredStartingLives = getConfig().getInt("starting-lives", 3);
+        int startingLives = StartingLivesDefaults.resolve(
+                configVersion, hasStartingLives, configuredStartingLives
+        );
+        getConfig().set("config-version", StartingLivesDefaults.CONFIG_VERSION);
+        getConfig().set("starting-lives", startingLives);
+
         // 이전 버전의 설정 이름을 정리한다.
         getConfig().set("auto-respawn", null);
         getConfig().set("game-over.force-spectator", null);
@@ -175,7 +185,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().addDefault("display.action-bar.format", "&e공유 목숨: &c%lives%");
         getConfig().options().copyDefaults(true);
 
-        int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
+        startingLives = Math.max(0, startingLives);
         deathCost = Math.max(0, getConfig().getInt("death-cost", 1));
         forceAllSpectatorsOnGameOver = getConfig().getBoolean("game-over.force-all-spectators", false);
 
@@ -1035,7 +1045,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
             case "reset": {
                 int oldAmount = remainingLives;
-                int startingLives = Math.max(0, getConfig().getInt("starting-lives", 3));
+                int startingLives = Math.max(0,
+                        getConfig().getInt("starting-lives", StartingLivesDefaults.DEFAULT_LIVES));
                 int funded = setLives(startingLives);
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
                         + "공유 목숨이 초기화됐습니다. (" + oldAmount + " → " + remainingLives + ")"
