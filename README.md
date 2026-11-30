@@ -87,7 +87,7 @@ game-over:
   force-all-spectators: false
 ```
 
-- 기존 설정 파일의 시작 목숨이 이전 기본값 3개라면 6개로 자동 변경한다. 직접 설정한 다른 값과 현재 저장된 공유 목숨은 유지한다.
+- 기존 설정 파일의 시작 목숨이 이전 기본값 3개라면 6개로 자동 변경한다. 4개·5개처럼 직접 지정한 값과 현재 저장된 공유 목숨은 유지한다.
 - `/lives reset`은 `starting-lives` 값을 적용하며, 기본값은 6개다.
 - `display.action-bar.enabled`: 액션바 표시 여부
 - `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (기본 2틱 = 0.1초)
@@ -107,5 +107,5 @@ game-over:
 ## v1.1.2 검증 및 배포
 
 - `mvn --batch-mode clean verify`: 컴파일, FIFO 부활권 단위 테스트 및 JAR 패키징을 한 번에 수행
-- 단위 테스트는 대기 순서, 이미 부활권을 받은 플레이어 건너뛰기, 보유 목숨 초과 배정 방지를 확인
+- 단위 테스트는 FIFO 순서, 이미 부활권이 배정된 대기자 건너뛰기, 신규 대기자 등록, 전체 관전 복구, 시작 목숨 마이그레이션 및 사용자 설정 보존을 확인
 - GitHub Release에는 최신 버전의 변경 사항만 담은 `RELEASE_NOTES.md`, JAR 및 SHA-256 체크섬을 첨부
