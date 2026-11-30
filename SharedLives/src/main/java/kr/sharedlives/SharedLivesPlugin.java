@@ -115,6 +115,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private PacketListenerAbstract actionBarPacketListener;
     private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
     private final Map<UUID, BukkitTask> deathCountdownTasks = new ConcurrentHashMap<>();
+    private final Map<UUID, BukkitTask> preparationTasks = new ConcurrentHashMap<>();
     private final Set<UUID> preparingPendingPlayers = new HashSet<>();
     private final Set<UUID> completingRevivals = new HashSet<>();
     // LinkedHashMap preserves death order for FIFO revival allocation.
@@ -122,7 +123,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     @Override
     public void onEnable() {
-        preparingPendingPlayers.clear();
+        cancelAllPreparationTasks();
         completingRevivals.clear();
         saveDefaultConfig();
         loadSettings();
@@ -147,7 +148,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     public void onDisable() {
         savePendingRevivals();
         cancelAllDeathCountdowns();
-        preparingPendingPlayers.clear();
+        cancelAllPreparationTasks();
         completingRevivals.clear();
         if (actionBarTask != null) {
             actionBarTask.cancel();
@@ -425,6 +426,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         UUID playerId = event.getPlayer().getUniqueId();
         actionBarQuietUntilNanos.remove(playerId);
         cancelDeathCountdown(playerId);
+        BukkitTask preparationTask = preparationTasks.remove(playerId);
+        if (preparationTask != null) preparationTask.cancel();
+        preparingPendingPlayers.remove(playerId);
         // 대기열과 배정된 부활권은 유지해 재접속 때 이어서 처리한다.
     }
 
@@ -684,7 +688,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         UUID playerId = player.getUniqueId();
         if (!preparingPendingPlayers.add(playerId)) return;
 
-        Bukkit.getScheduler().runTask(this, () -> {
+        BukkitTask firstTask = Bukkit.getScheduler().runTask(this, () -> {
+            preparationTasks.remove(playerId);
             if (!player.isOnline() || !pendingRevivals.containsKey(playerId)) {
                 preparingPendingPlayers.remove(playerId);
                 return;
@@ -704,7 +709,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 return;
             }
 
-            Bukkit.getScheduler().runTask(this, () -> {
+            BukkitTask secondTask = Bukkit.getScheduler().runTask(this, () -> {
+                preparationTasks.remove(playerId);
                 preparingPendingPlayers.remove(playerId);
                 if (!player.isOnline()) return;
 
@@ -724,7 +730,17 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
                 if (entry.funded) startDeathCountdown(player);
             });
+            preparationTasks.put(playerId, secondTask);
         });
+        preparationTasks.put(playerId, firstTask);
+    }
+
+    private void cancelAllPreparationTasks() {
+        for (BukkitTask task : preparationTasks.values()) {
+            task.cancel();
+        }
+        preparationTasks.clear();
+        preparingPendingPlayers.clear();
     }
 
     private void startDeathCountdown(Player player) {
