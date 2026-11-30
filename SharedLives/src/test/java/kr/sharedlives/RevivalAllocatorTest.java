@@ -125,6 +125,24 @@ class RevivalAllocatorTest {
     }
 
     @Test
+    void detectsGameOverWhenJoinProcessingAllocatesTheFinalLife() {
+        UUID joinedWaiter = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(joinedWaiter, new Ticket(false));
+
+        int previousLives = 1;
+        int remainingLives = 1;
+        List<UUID> funded = RevivalAllocator.allocateOldest(
+                queue, remainingLives, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+        remainingLives -= funded.size();
+
+        assertEquals(List.of(joinedWaiter), funded);
+        assertEquals(0, remainingLives);
+        assertTrue(RevivalAllocator.shouldAnnounceGameOver(previousLives, remainingLives));
+    }
+
+    @Test
     void doesNotAllocateOrChangeTicketsWhenNoLivesAreAvailable() {
         UUID first = UUID.randomUUID();
         LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
