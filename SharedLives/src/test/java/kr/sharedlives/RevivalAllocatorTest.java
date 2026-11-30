@@ -104,6 +104,16 @@ class RevivalAllocatorTest {
     }
 
     @Test
+    void detectsGameOverAfterReservedRevivalTicketsConsumeTheLastLife() {
+        // /lives set 1로 대기자 한 명에게 부활권을 예약하면 최종 잔액은 0이 된다.
+        assertTrue(RevivalAllocator.shouldAnnounceGameOver(2, 0));
+        assertTrue(RevivalAllocator.shouldAnnounceGameOver(1, 0));
+        assertFalse(RevivalAllocator.shouldAnnounceGameOver(2, 1));
+        assertFalse(RevivalAllocator.shouldAnnounceGameOver(0, 0));
+        assertFalse(RevivalAllocator.shouldAnnounceGameOver(0, 5));
+    }
+
+    @Test
     void doesNotAllocateOrChangeTicketsWhenNoLivesAreAvailable() {
         UUID first = UUID.randomUUID();
         LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
