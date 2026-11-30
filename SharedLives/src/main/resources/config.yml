@@ -13,7 +13,7 @@ display:
     # 원본 액션바 패킷이 마지막으로 전송된 뒤 기다리는 시간
     # 100틱 = 5초 (대략적인 표시 시간 3초 + 추가 공백 2초)
     quiet-period-ticks: 100
-    # 사용 가능한 변수: %lives%
+    # 사용 가능한 변수: %lives%, %death-cost%
     format: "&e공유 목숨: &c%lives%"
 
 game-over:
