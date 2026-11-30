@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RevivalAllocatorTest {
     private static final class Ticket {
         private boolean funded;
+        private boolean forcedAlive;
 
         private Ticket(boolean funded) {
             this.funded = funded;
@@ -54,6 +55,28 @@ class RevivalAllocatorTest {
         assertTrue(queue.get(first).funded);
         assertTrue(queue.get(second).funded);
         assertTrue(queue.get(third).funded);
+    }
+
+    @Test
+    void doesNotSpendLivesOnAlivePlayersReleasedByDisablingAllSpectatorMode() {
+        UUID forcedPlayer = UUID.randomUUID();
+        UUID deadWaiter = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        Ticket forced = new Ticket(false);
+        forced.forcedAlive = true;
+        queue.put(forcedPlayer, forced);
+        queue.put(deadWaiter, new Ticket(false));
+
+        List<UUID> allocated = RevivalAllocator.allocateOldest(
+                queue, 1,
+                ticket -> ticket.funded || ticket.forcedAlive,
+                ticket -> ticket.funded = true
+        );
+
+        assertEquals(List.of(deadWaiter), allocated);
+        assertFalse(queue.get(forcedPlayer).funded);
+        assertTrue(queue.get(forcedPlayer).forcedAlive);
+        assertTrue(queue.get(deadWaiter).funded);
     }
 
     @Test
