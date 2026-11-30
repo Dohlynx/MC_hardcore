@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RevivalAllocatorTest {
@@ -18,6 +20,20 @@ class RevivalAllocatorTest {
         private Ticket(boolean funded) {
             this.funded = funded;
         }
+    }
+
+    @Test
+    void createsAndReusesAnEntryForAPlayer() {
+        UUID playerId = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+
+        Ticket created = RevivalAllocator.getOrCreate(queue, playerId, () -> new Ticket(false));
+        Ticket reused = RevivalAllocator.getOrCreate(queue, playerId, () -> new Ticket(true));
+
+        assertNotNull(created);
+        assertSame(created, reused);
+        assertEquals(1, queue.size());
+        assertFalse(queue.get(playerId).funded);
     }
 
     @Test
