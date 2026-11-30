@@ -127,6 +127,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private boolean pendingSaveDirty;
     private final Set<UUID> preparingPendingPlayers = new HashSet<>();
     private final Set<UUID> completingRevivals = new HashSet<>();
+    private final Set<UUID> waitingForRevivalWorld = new HashSet<>();
     // LinkedHashMap preserves death order for FIFO revival allocation.
     private final LinkedHashMap<UUID, RevivalEntry> pendingRevivals = new LinkedHashMap<>();
 
@@ -157,6 +158,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         cancelAllDeathCountdowns();
         cancelAllPreparationTasks();
         completingRevivals.clear();
+        waitingForRevivalWorld.clear();
         if (actionBarTask != null) {
             actionBarTask.cancel();
             actionBarTask = null;
@@ -282,7 +284,22 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
-        syncImmediateRespawnRule(event.getWorld());
+        World world = event.getWorld();
+        syncImmediateRespawnRule(world);
+
+        // 저장된 부활 위치의 월드가 다시 로드되면 대기 중인 온라인 플레이어의 부활을 재개한다.
+        for (UUID playerId : new ArrayList<>(waitingForRevivalWorld)) {
+            RevivalEntry entry = pendingRevivals.get(playerId);
+            if (entry == null || !entry.funded || entry.position == null
+                    || !entry.position.worldName.equals(world.getName())) {
+                continue;
+            }
+            Player player = Bukkit.getPlayer(playerId);
+            if (player != null && player.isOnline()) {
+                waitingForRevivalWorld.remove(playerId);
+                Bukkit.getScheduler().runTask(this, () -> finishRevival(player, 0));
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -518,6 +535,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         actionBarQuietUntilNanos.remove(playerId);
+        waitingForRevivalWorld.remove(playerId);
         cancelDeathCountdown(playerId);
         BukkitTask preparationTask = preparationTasks.remove(playerId);
         if (preparationTask != null) preparationTask.cancel();
@@ -936,14 +954,25 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return;
         }
 
-        Location target = entry.position == null ? null : entry.position.resolve();
-        if (target == null || target.getWorld() == null) {
+        Location target;
+        if (entry.position != null) {
+            target = entry.position.resolve();
+            if (target == null || target.getWorld() == null) {
+                // 저장 위치의 월드가 아직 로드되지 않았다면 다른 월드로 보내지 않고 로드를 기다린다.
+                if (waitingForRevivalWorld.add(playerId)) {
+                    getLogger().warning("플레이어 " + player.getName() + "의 부활 월드가 로드될 때까지 복귀를 보류합니다: "
+                            + entry.position.worldName);
+                }
+                return;
+            }
+        } else {
             target = findVanillaFallbackRespawnLocation(player);
         }
         if (target == null || target.getWorld() == null) {
             getLogger().severe("플레이어 " + player.getName() + "의 부활 위치를 계산하지 못했습니다.");
             return;
         }
+        waitingForRevivalWorld.remove(playerId);
 
         if (!player.teleport(target.clone())) {
             if (retryCount < 5) {
@@ -1062,6 +1091,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         if (entry != null) {
+            waitingForRevivalWorld.remove(playerId);
             int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
             if (funded > 0) {
                 updateActionBar();
