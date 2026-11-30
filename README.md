@@ -2,11 +2,11 @@
 
 Minecraft Java Edition 26.3 / Spigot 26.3 서버 프로젝트.
 
-## SharedLives 플러그인 (v1.1.1)
+## SharedLives 플러그인 (v1.1.2)
 
 서버 전체가 공유하는 목숨을 관리하는 플러그인이다. 프로젝트는 `SharedLives/` 디렉터리에 있다.
 
-- 기본 공유 목숨: 3개
+- 기본 공유 목숨: 6개
 - 플레이어 사망 시 공유 목숨 차감
 - 사망 이벤트에서 실제 부활 대기열 등록 및 개인 카운트다운 처리
 - 하드코어 모드를 유지하며, 사망 후 해당 플레이어에게만 3초 카운트다운을 표시한 뒤 유효한 부활 지점으로 이동해 서바이벌 모드로 전환
@@ -54,7 +54,7 @@ PacketEvents는 별도 플러그인으로 설치한다. SharedLives JAR에 중�
 - `[공유 목숨] 공유 목숨 2개가 추가됐습니다. (3 → 5)`
 - `[공유 목숨] 공유 목숨이 5개로 설정됐습니다. (3 → 5)`
 - `[공유 목숨] 공유 목숨 1개가 차감됐습니다. (3 → 2)`
-- `[공유 목숨] 공유 목숨이 초기화됐습니다. (2 → 3)`
+- `[공유 목숨] 공유 목숨이 초기화됐습니다. (2 → 6)`
 
 ## 빌드
 
@@ -65,14 +65,15 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-생성 파일: `SharedLives/target/SharedLives-1.1.1.jar`
+생성 파일: `SharedLives/target/SharedLives-1.1.2.jar`
 
 ## 설정
 
 `plugins/SharedLives/config.yml`:
 
 ```yaml
-starting-lives: 3
+config-version: 2
+starting-lives: 6
 death-cost: 1
 
 display:
@@ -86,6 +87,8 @@ game-over:
   force-all-spectators: false
 ```
 
+- 기존 설정 파일의 시작 목숨이 이전 기본값 3개라면 6개로 자동 변경한다. 직접 설정한 다른 값과 현재 저장된 공유 목숨은 유지한다.
+- `/lives reset`은 `starting-lives` 값을 적용하며, 기본값은 6개다.
 - `display.action-bar.enabled`: 액션바 표시 여부
 - `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (기본 2틱 = 0.1초)
 - `display.action-bar.quiet-period-ticks`: 원본 액션바가 마지막으로 전송된 뒤 공유 목숨 표시를 재개하기까지의 대기 시간. 기본 100틱(5초)
@@ -101,8 +104,8 @@ game-over:
 
 부활 대기열의 순서, 부활권 배정 상태 및 위치는 `config.yml`에 저장되어 서버 재시작 후에도 유지된다. 접속하지 않은 대기자는 재접속 시 부활 카운트다운을 이어서 받는다. 플러그인은 사망 직후 서버 측 부활 처리를 호출해 관전 모드로 전환하므로, 플레이어는 사망 화면에 갇히지 않고 대기 중에도 자유롭게 이동할 수 있다. 월드의 하드코어 설정은 `hardcore=true`로 유지한다.
 
-## v1.1.1 검증 및 배포
+## v1.1.2 검증 및 배포
 
 - `mvn --batch-mode clean verify`: 컴파일, FIFO 부활권 단위 테스트 및 JAR 패키징을 한 번에 수행
 - 단위 테스트는 대기 순서, 이미 부활권을 받은 플레이어 건너뛰기, 보유 목숨 초과 배정 방지를 확인
-- GitHub Release에는 `SharedLives-1.1.1.jar` 파일을 첨부
+- GitHub Release에는 최신 버전의 변경 사항만 담은 `RELEASE_NOTES.md`, JAR 및 SHA-256 체크섬을 첨부
