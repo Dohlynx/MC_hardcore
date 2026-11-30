@@ -105,4 +105,4 @@ game-over:
 
 - `mvn --batch-mode clean verify`: 컴파일, FIFO 부활권 단위 테스트 및 JAR 패키징을 한 번에 수행
 - 단위 테스트는 대기 순서, 이미 부활권을 받은 플레이어 건너뛰기, 보유 목숨 초과 배정 방지를 확인
-- GitHub Release에는 `SharedLives-1.1.0.jar` 파일을 첨부
+- GitHub Release에는 `SharedLives-1.1.1.jar` 파일을 첨부
