@@ -634,7 +634,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             Player player = Bukkit.getPlayer(playerId);
             if (player != null && player.isOnline()) {
                 RevivalEntry entry = pendingRevivals.get(playerId);
-                if (entry != null && entry.forcedAlive && !forceAllSpectatorsOnGameOver) {
+                if (entry != null && RevivalAllocator.shouldRestoreForcedSpectator(
+                        entry.forcedAlive, entry.funded, forceAllSpectatorsOnGameOver)) {
                     restoreForcedSpectator(player);
                 } else {
                     preparePendingPlayer(player);
@@ -866,7 +867,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         RevivalEntry entry = pendingRevivals.get(playerId);
-        if (entry != null && entry.forcedAlive && !forceAllSpectatorsOnGameOver) {
+        if (entry != null && RevivalAllocator.shouldRestoreForcedSpectator(
+                entry.forcedAlive, entry.funded, forceAllSpectatorsOnGameOver)) {
             restoreForcedSpectator(player);
             return;
         }
