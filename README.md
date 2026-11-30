@@ -2,7 +2,7 @@
 
 Minecraft Java Edition 26.3 / Spigot 26.3 서버 프로젝트.
 
-## SharedLives 플러그인 (v1.1.4)
+## SharedLives 플러그인 (v1.1.5)
 
 서버 전체가 공유하는 목숨을 관리하는 플러그인이다. 프로젝트는 `SharedLives/` 디렉터리에 있다.
 
@@ -20,7 +20,7 @@ Minecraft Java Edition 26.3 / Spigot 26.3 서버 프로젝트.
 - 목숨 추가, 설정, 차감, 초기화 및 설정 다시 불러오기 결과는 전체 채팅에 공지
 - 명령어 공지에는 실행한 플레이어 이름을 표시하지 않으며, `-됐습니다` 형식으로 안내
 - 부활 카운트다운은 해당 플레이어에게만 `3초 후 부활합니다`, `2초 후 부활합니다`, `1초 후 부활합니다`를 1초 간격으로 전송
-- 카운트다운이 끝나면 사망 화면에 있는 플레이어는 서버가 부활시키고, 이미 관전 중인 플레이어는 관전 카메라 위치가 아닌 유효한 개인 부활 지점으로 이동
+- 사망 시 기본적으로 `immediate-respawn` 게임 규칙을 사용해 클라이언트가 정상적인 리스폰 요청을 보내며, 카운트다운 후 유효한 개인 부활 지점으로 이동
 - 침대·리스폰 앵커가 없으면 `PlayerRespawnEvent`에서 바닐라가 계산한 월드 스폰 및 `respawn_radius` 위치를 저장해 사용한 뒤 서바이벌 모드로 전환
 - 화면 아래쪽 Action Bar에 공유 목숨만 상시 표시
 - PacketEvents로 `ACTION_BAR` 패킷과 `SYSTEM_CHAT_MESSAGE (overlay=true)` 패킷을 모두 감지
@@ -65,7 +65,7 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-생성 파일: `SharedLives/target/SharedLives-1.1.2.jar`
+생성 파일: `SharedLives/target/SharedLives-1.1.5.jar`
 
 ## 설정
 
@@ -75,6 +75,9 @@ mvn --batch-mode clean verify
 config-version: 2
 starting-lives: 6
 death-cost: 1
+
+respawn:
+  immediate-respawn: true
 
 display:
   action-bar:
@@ -90,6 +93,7 @@ game-over:
 
 - 기존 설정 파일의 시작 목숨이 이전 기본값 3개라면 6개로 자동 변경한다. 4개·5개처럼 직접 지정한 값과 현재 저장된 공유 목숨은 유지한다.
 - `/lives reset`은 `starting-lives` 값을 적용하며, 기본값은 6개다.
+- `respawn.immediate-respawn`: 정상적인 클라이언트 리스폰을 사용하기 위해 각 월드의 즉시 리스폰 규칙을 활성화할지 여부. 기본값은 `true`이며 플러그인 비활성화 시 원래 값으로 복구
 - `display.action-bar.enabled`: 액션바 표시 여부
 - `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (기본 20틱 = 1초)
 - `display.action-bar.quiet-period-ticks`: 원본 액션바가 마지막으로 전송된 뒤 공유 목숨 표시를 재개하기까지의 대기 시간. 기본 100틱(5초)
@@ -103,7 +107,16 @@ game-over:
 
 전체 관전 방식은 `/lives gameover all`로 켤 수 있다. 이 설정에서는 목숨이 0개일 때 생존 중인 플레이어도 관전 모드로 전환된다. 기본 방식으로 되돌리려면 `/lives gameover dead`를 사용한다. 현재 설정은 `/lives gameover status` 또는 `/lives`로 확인한다. 전체 관전 모드에서 살아 있던 플레이어는 전환 당시 위치와 게임 모드를 저장한다. `dead`로 설정을 바꾸면 부활권을 받지 않은 생존자는 즉시 원래 위치와 게임 모드로 복귀한다. 전체 관전 상태에서 목숨을 배정받았다면 카운트다운 뒤에도 저장된 상태로 돌아간다.
 
-부활 대기열의 순서, 부활권 배정 상태 및 위치는 `config.yml`에 저장되어 서버 재시작 후에도 유지된다. 접속하지 않은 대기자는 재접속 시 부활 카운트다운을 이어서 받는다. 플러그인은 사망 직후 서버 측 부활 처리를 호출해 관전 모드로 전환하므로, 플레이어는 사망 화면에 갇히지 않고 대기 중에도 자유롭게 이동할 수 있다. 월드의 하드코어 설정은 `hardcore=true`로 유지한다.
+부활 대기열의 순서, 부활권 배정 상태 및 위치는 `config.yml`에 저장되어 서버 재시작 후에도 유지된다. 접속하지 않은 대기자는 재접속 시 부활 카운트다운을 이어서 받는다. 플러그인은 기본적으로 각 월드의 `immediate-respawn` 게임 규칙을 활성화해 클라이언트의 정상적인 리스폰 요청을 사용한다. 실제 `PlayerRespawnEvent`가 발생한 뒤 관전 모드로 전환하므로 강제 API 리스폰으로 인한 클라이언트 동기화 문제를 피한다. `respawn.immediate-respawn`을 `false`로 설정하면 게임 규칙을 강제로 변경하지 않으며, 이 경우 플레이어가 사망 화면에서 직접 리스폰 버튼을 눌러야 한다. 플러그인이 활성화 중 변경한 게임 규칙은 비활성화 시 원래 값으로 복구한다. 월드의 하드코어 설정은 `hardcore=true`로 유지한다.
+
+## v1.1.5 리스폰 동기화 수정
+
+- 서버 API의 `player.spigot().respawn()` 강제 호출을 제거
+- 기본적으로 `immediate-respawn`을 활성화해 클라이언트가 정상 리스폰 요청을 보내도록 변경
+- 실제 `PlayerRespawnEvent` 이후 관전 모드로 전환해 부활 후 이동·상호작용 동기화 문제 방지
+- 플러그인 비활성화 시 월드별 즉시 리스폰 게임 규칙을 원래 값으로 복구
+- Java 25 및 Maven 검증 완료. 실제 Spigot 서버에서의 다중 플레이어 테스트는 별도 확인 필요
+
 
 ## v1.1.4 검증 및 배포
 
