@@ -299,6 +299,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void updateActionBar() {
+        if (!actionBarEnabled) return;
         Collection<? extends Player> onlinePlayers = Bukkit.getOnlinePlayers();
         if (onlinePlayers.isEmpty()) return;
 
@@ -491,6 +492,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
         int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
+        if (previous != remainingLives) {
+            // 주기 갱신을 기다리지 않고 목숨 수가 바뀐 즉시 표시한다.
+            updateActionBar();
+        }
         if (persist) savePendingRevivals();
         return fundedCount;
     }
@@ -716,7 +721,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void resumePendingRevivals() {
         int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
-        if (funded > 0) savePendingRevivals();
+        if (funded > 0) {
+            updateActionBar();
+            savePendingRevivals();
+        }
 
         for (UUID playerId : new ArrayList<>(pendingRevivals.keySet())) {
             Player player = Bukkit.getPlayer(playerId);
@@ -986,7 +994,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         if (entry != null) {
             int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
-            if (funded > 0) savePendingRevivals();
+            if (funded > 0) {
+                updateActionBar();
+                savePendingRevivals();
+            }
             preparePendingPlayer(player);
         }
     }
