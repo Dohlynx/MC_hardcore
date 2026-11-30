@@ -168,6 +168,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void loadSettings() {
         reloadConfig();
+        boolean missingImmediateRespawnSetting = !getConfig().contains("respawn.immediate-respawn");
 
         int configVersion = getConfig().getInt("config-version", 0);
         boolean hasStartingLives = getConfig().contains("starting-lives");
@@ -240,6 +241,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         restartActionBarTask();
         syncActionBarPacketListener();
         syncImmediateRespawnRules();
+        if (missingImmediateRespawnSetting) {
+            // 이전 버전 설정에 새 옵션을 추가한 경우에만 설정 파일을 한 번 갱신한다.
+            savePendingRevivals();
+        }
     }
 
     private void syncImmediateRespawnRules() {
@@ -560,7 +565,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             // 주기 갱신을 기다리지 않고 목숨 수가 바뀐 즉시 표시한다.
             updateActionBar();
         }
-        if (persist) savePendingRevivals();
+        if (persist && (previous != remainingLives || fundedCount > 0)) {
+            savePendingRevivals();
+        }
         return fundedCount;
     }
 
