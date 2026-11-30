@@ -89,7 +89,7 @@ game-over:
 - `display.action-bar.enabled`: 액션바 표시 여부
 - `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (기본 2틱 = 0.1초)
 - `display.action-bar.quiet-period-ticks`: 원본 액션바가 마지막으로 전송된 뒤 공유 목숨 표시를 재개하기까지의 대기 시간. 기본 100틱(5초)
-- `display.action-bar.format`: 표시 문구. `%lives%` 변수를 사용할 수 있다.
+- `display.action-bar.format`: 표시 문구. `%lives%`와 `%death-cost%` 변수를 사용할 수 있다.
 - 액션바 문구 색상에는 `&e`, `&c`, `&7` 등의 색상 코드를 사용할 수 있다.
 하드코어 모드는 `hardcore=true`로 유지한다. 사망 후 공유 목숨이 남아 부활권이 확보되면 해당 플레이어를 즉시 관전 모드로 전환하고, 본인에게만 `3초 후 부활합니다`, `2초 후 부활합니다`, `1초 후 부활합니다` 메시지를 1초 간격으로 보낸다. 이 3초 동안 관전자는 자유롭게 날아다니고 블록을 통과할 수 있다. 3초가 지나면 저장된 부활 위치로 이동한 뒤 서바이벌 모드로 전환한다.
 
