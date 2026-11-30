@@ -145,6 +145,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     public void onDisable() {
         savePendingRevivals();
         cancelAllDeathCountdowns();
+        preparingPendingPlayers.clear();
+        completingRevivals.clear();
         if (actionBarTask != null) {
             actionBarTask.cancel();
             actionBarTask = null;
@@ -386,6 +388,14 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
+        UUID playerId = player.getUniqueId();
+        RevivalEntry existingEntry = pendingRevivals.get(playerId);
+        boolean previouslyFunded = existingEntry != null && existingEntry.forcedAlive && existingEntry.funded;
+        if (existingEntry != null && existingEntry.forcedAlive) {
+            // 전체 관전 상태에서 실제로 사망했다면 대기열 맨 뒤에서 사망 순서를 다시 기록한다.
+            pendingRevivals.remove(playerId);
+        }
+
         int previousLives = remainingLives;
 
         if (previousLives > 0 && deathCost > 0) {
@@ -403,7 +413,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         // 먼저 사망한 대기자에게 목숨을 배정하고 난 뒤 현재 사망자를 뒤에 넣는다.
         // 사망 후 남은 목숨이 1개 이상이면 현재 플레이어는 부활권을 확보한 상태다.
-        queueRevival(player, remainingLives > 0);
+        queueRevival(player, previouslyFunded || remainingLives > 0);
     }
 
     @EventHandler
@@ -454,16 +464,28 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID playerId = player.getUniqueId();
-            if (!pendingRevivals.containsKey(playerId)) {
+            RevivalEntry entry = pendingRevivals.get(playerId);
+
+            if (player.isDead()) {
+                if (entry == null) {
+                    pendingRevivals.put(playerId, new RevivalEntry(false, null));
+                } else if (entry.forcedAlive) {
+                    // 사망 화면에 있는 플레이어는 생존자 복귀 기록이 아니라 사망 대기자로 취급한다.
+                    pendingRevivals.remove(playerId);
+                    pendingRevivals.put(playerId, new RevivalEntry(entry.funded, null));
+                }
+                preparePendingPlayer(player);
+                continue;
+            }
+
+            if (entry == null) {
                 // 전체 관전으로 전환된 생존자는 사망 대기자와 구분해 모드 해제 시 복구한다.
                 pendingRevivals.put(playerId,
                         new RevivalEntry(false, SavedPosition.from(player.getLocation()), true,
                                 player.getGameMode() == GameMode.SPECTATOR
                                         ? GameMode.SURVIVAL : player.getGameMode()));
             }
-            if (player.isDead()) {
-                preparePendingPlayer(player);
-            } else if (player.getGameMode() != GameMode.SPECTATOR) {
+            if (player.getGameMode() != GameMode.SPECTATOR) {
                 player.setGameMode(GameMode.SPECTATOR);
             }
         }
@@ -859,14 +881,25 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         UUID playerId = player.getUniqueId();
 
         if (isGameOver() && forceAllSpectatorsOnGameOver && !pendingRevivals.containsKey(playerId)) {
-            pendingRevivals.put(playerId,
-                    new RevivalEntry(false, SavedPosition.from(player.getLocation()), true,
-                            player.getGameMode() == GameMode.SPECTATOR
-                                    ? GameMode.SURVIVAL : player.getGameMode()));
+            if (player.isDead()) {
+                pendingRevivals.put(playerId, new RevivalEntry(false, null));
+            } else {
+                pendingRevivals.put(playerId,
+                        new RevivalEntry(false, SavedPosition.from(player.getLocation()), true,
+                                player.getGameMode() == GameMode.SPECTATOR
+                                        ? GameMode.SURVIVAL : player.getGameMode()));
+            }
             savePendingRevivals();
         }
 
         RevivalEntry entry = pendingRevivals.get(playerId);
+        if (entry != null && entry.forcedAlive && player.isDead()) {
+            // 플러그인이 꺼져 있는 동안 사망한 플레이어가 재접속한 경우 사망 대기자로 전환한다.
+            pendingRevivals.remove(playerId);
+            pendingRevivals.put(playerId, new RevivalEntry(entry.funded, null));
+            savePendingRevivals();
+            entry = pendingRevivals.get(playerId);
+        }
         if (entry != null && RevivalAllocator.shouldRestoreForcedSpectator(
                 entry.forcedAlive, entry.funded, forceAllSpectatorsOnGameOver)) {
             restoreForcedSpectator(player);
