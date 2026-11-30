@@ -186,6 +186,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().options().copyDefaults(true);
 
         startingLives = Math.max(0, startingLives);
+        getConfig().set("starting-lives", startingLives);
         deathCost = Math.max(0, getConfig().getInt("death-cost", 1));
         forceAllSpectatorsOnGameOver = getConfig().getBoolean("game-over.force-all-spectators", false);
 
