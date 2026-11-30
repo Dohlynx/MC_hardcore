@@ -626,11 +626,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void queueRevival(Player player, boolean funded) {
         UUID playerId = player.getUniqueId();
-        RevivalEntry entry = pendingRevivals.get(playerId);
-        if (entry == null) {
-            entry = new RevivalEntry(funded, null);
-            pendingRevivals.put(playerId, entry);
-        } else if (funded) {
+        RevivalEntry entry = RevivalAllocator.getOrCreate(
+                pendingRevivals, playerId, () -> new RevivalEntry(funded, null)
+        );
+        if (funded) {
             entry.funded = true;
         }
         // 이 플레이어가 실제로 사망한 경우에는 전체 관전 설정으로 만들어진 임시 기록이 아니다.
