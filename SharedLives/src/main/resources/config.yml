@@ -7,6 +7,11 @@ starting-lives: 6
 # 사망할 때 차감할 공유 목숨 수 (0이면 차감하지 않음)
 death-cost: 1
 
+# 클라이언트가 정상적인 리스폰 요청을 보내도록 즉시 리스폰 규칙을 사용
+# false로 설정하면 플레이어가 사망 화면에서 직접 리스폰 버튼을 눌러야 함
+respawn:
+  immediate-respawn: true
+
 # 화면 아래쪽 액션바에 공유 목숨을 표시
 display:
   action-bar:
