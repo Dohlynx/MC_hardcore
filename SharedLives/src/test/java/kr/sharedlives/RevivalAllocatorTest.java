@@ -80,6 +80,14 @@ class RevivalAllocatorTest {
     }
 
     @Test
+    void restoresOnlyUnfundedForcedPlayersWhenAllSpectatorModeIsDisabled() {
+        assertTrue(RevivalAllocator.shouldRestoreForcedSpectator(true, false, false));
+        assertFalse(RevivalAllocator.shouldRestoreForcedSpectator(true, true, false));
+        assertFalse(RevivalAllocator.shouldRestoreForcedSpectator(true, false, true));
+        assertFalse(RevivalAllocator.shouldRestoreForcedSpectator(false, false, false));
+    }
+
+    @Test
     void doesNotAllocateOrChangeTicketsWhenNoLivesAreAvailable() {
         UUID first = UUID.randomUUID();
         LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
