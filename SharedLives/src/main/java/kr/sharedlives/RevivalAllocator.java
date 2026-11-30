@@ -27,6 +27,10 @@ final class RevivalAllocator {
         return forcedAlive && !funded && !forceAllSpectatorsOnGameOver;
     }
 
+    static boolean shouldAnnounceGameOver(int previousLives, int remainingLives) {
+        return previousLives > 0 && remainingLives <= 0;
+    }
+
     static <K, V> List<K> allocateOldest(
             LinkedHashMap<K, V> pending,
             int availableLives,
