@@ -14,6 +14,12 @@ final class RevivalAllocator {
     private RevivalAllocator() {
     }
 
+    static boolean shouldRestoreForcedSpectator(
+            boolean forcedAlive, boolean funded, boolean forceAllSpectatorsOnGameOver
+    ) {
+        return forcedAlive && !funded && !forceAllSpectatorsOnGameOver;
+    }
+
     static <K, V> List<K> allocateOldest(
             LinkedHashMap<K, V> pending,
             int availableLives,
