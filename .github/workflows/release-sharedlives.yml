@@ -47,7 +47,7 @@ jobs:
           tag_name: ${{ steps.release.outputs.tag }}
           name: SharedLives ${{ steps.release.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          body_path: SharedLives/CHANGELOG.md
+          body_path: SharedLives/RELEASE_NOTES.md
           fail_on_unmatched_files: true
           files: |
             ${{ steps.release.outputs.jar }}
