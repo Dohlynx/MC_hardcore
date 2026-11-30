@@ -6,7 +6,7 @@
 
     <groupId>kr.sharedlives</groupId>
     <artifactId>sharedlives</artifactId>
-    <version>1.1.6</version>
+    <version>1.1.7</version>
     <name>SharedLives</name>
     <description>Shared life pool plugin for Spigot 26.3</description>
 
@@ -53,7 +53,7 @@
     </dependencies>
 
     <build>
-        <finalName>SharedLives-1.1.6</finalName>
+        <finalName>SharedLives-1.1.7</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
