@@ -122,6 +122,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     @Override
     public void onEnable() {
+        preparingPendingPlayers.clear();
+        completingRevivals.clear();
         saveDefaultConfig();
         loadSettings();
         getServer().getPluginManager().registerEvents(this, this);
@@ -152,7 +154,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             actionBarTask = null;
         }
         if (actionBarPacketListener != null) {
-            PacketEvents.getAPI().getEventManager().unregisterListener(actionBarPacketListener);
+            if (Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
+                PacketEvents.getAPI().getEventManager().unregisterListener(actionBarPacketListener);
+            }
             actionBarPacketListener = null;
         }
         actionBarQuietUntilNanos.clear();
@@ -512,6 +516,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         Location originalLocation = entry.position == null ? null : entry.position.resolve();
+        if (entry.position != null && originalLocation == null) {
+            getLogger().warning("플레이어 " + player.getName()
+                    + "의 복귀 월드가 아직 불러와지지 않아 관전 해제를 보류합니다: "
+                    + entry.position.worldName);
+            return;
+        }
         if (originalLocation != null && !player.teleport(originalLocation)) {
             getLogger().warning("플레이어 " + player.getName() + "의 원래 위치로 복귀하지 못했습니다.");
             return;
