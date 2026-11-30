@@ -6,12 +6,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Assigns available shared-life tickets to pending players in insertion order.
  */
 final class RevivalAllocator {
     private RevivalAllocator() {
+    }
+
+    static <K, V> V getOrCreate(
+            LinkedHashMap<K, V> pending, K key, Supplier<? extends V> factory
+    ) {
+        return pending.computeIfAbsent(key, ignored -> factory.get());
     }
 
     static boolean shouldRestoreForcedSpectator(
