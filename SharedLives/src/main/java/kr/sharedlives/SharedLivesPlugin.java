@@ -628,7 +628,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         UUID playerId = player.getUniqueId();
         RevivalEntry entry = pendingRevivals.get(playerId);
         if (entry == null) {
-            pendingRevivals.put(playerId, new RevivalEntry(funded, null));
+            entry = new RevivalEntry(funded, null);
+            pendingRevivals.put(playerId, entry);
         } else if (funded) {
             entry.funded = true;
         }
