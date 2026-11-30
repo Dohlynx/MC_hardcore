@@ -32,6 +32,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -277,6 +278,15 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
         syncImmediateRespawnRule(event.getWorld());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWorldUnload(WorldUnloadEvent event) {
+        // 월드가 내려가기 전에 원래 규칙을 돌려 저장된 월드 데이터에 플러그인 임시 설정이 남지 않게 한다.
+        Boolean previousValue = previousImmediateRespawnRules.remove(event.getWorld().getUID());
+        if (previousValue != null) {
+            event.getWorld().setGameRule(GameRule.IMMEDIATE_RESPAWN, previousValue);
+        }
     }
 
     private void restartActionBarTask() {
@@ -592,22 +602,29 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void restoreOnlineForcedSpectators() {
+        boolean changed = false;
         for (Player player : Bukkit.getOnlinePlayers()) {
             RevivalEntry entry = pendingRevivals.get(player.getUniqueId());
             if (entry != null && entry.forcedAlive && !entry.funded) {
-                restoreForcedSpectator(player);
+                changed |= restoreForcedSpectator(player, false);
             }
         }
+        // 여러 플레이어를 복구해도 config.yml은 한 번만 기록한다.
+        if (changed) savePendingRevivals();
     }
 
     private void restoreForcedSpectator(Player player) {
+        restoreForcedSpectator(player, true);
+    }
+
+    private boolean restoreForcedSpectator(Player player, boolean persist) {
         UUID playerId = player.getUniqueId();
         RevivalEntry entry = pendingRevivals.get(playerId);
-        if (entry == null || !entry.forcedAlive || entry.funded || !player.isOnline()) return;
+        if (entry == null || !entry.forcedAlive || entry.funded || !player.isOnline()) return false;
 
         if (player.isDead()) {
             // 관전 전환 대상자가 실제 사망했다면, 일반 사망 처리에서 대기열 상태를 갱신하도록 둔다.
-            return;
+            return false;
         }
 
         Location originalLocation = entry.position == null ? null : entry.position.resolve();
@@ -615,11 +632,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             getLogger().warning("플레이어 " + player.getName()
                     + "의 복귀 월드가 아직 불러와지지 않아 관전 해제를 보류합니다: "
                     + entry.position.worldName);
-            return;
+            return false;
         }
         if (originalLocation != null && !player.teleport(originalLocation)) {
             getLogger().warning("플레이어 " + player.getName() + "의 원래 위치로 복귀하지 못했습니다.");
-            return;
+            return false;
         }
 
         GameMode returnMode = entry.returnGameMode == null ? GameMode.SURVIVAL : entry.returnGameMode;
@@ -632,21 +649,30 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
         }
 
-        if (player.getGameMode() == returnMode) {
-            pendingRevivals.remove(playerId);
-            savePendingRevivals();
-        } else {
+        if (player.getGameMode() != returnMode) {
             getLogger().warning("플레이어 " + player.getName() + "의 생존 모드 복귀가 거부됐습니다. 기록을 유지합니다.");
+            return false;
         }
+
+        pendingRevivals.remove(playerId);
+        if (persist) savePendingRevivals();
+        return true;
     }
 
     private void loadPendingRevivals() {
         pendingRevivals.clear();
         List<String> order = getConfig().getStringList("game-over.pending-order");
+        boolean needsSave = getConfig().contains("game-over.spectators");
+        Set<UUID> loadedIds = new HashSet<>();
 
         for (String rawId : order) {
             try {
                 UUID playerId = UUID.fromString(rawId);
+                if (!loadedIds.add(playerId)) {
+                    getLogger().warning("config.yml의 부활 대기열에 중복 UUID가 있습니다: " + rawId);
+                    needsSave = true;
+                    continue;
+                }
                 String base = "game-over.pending-data." + playerId;
                 boolean funded = getConfig().getBoolean(base + ".funded", false);
                 String worldName = getConfig().getString(base + ".world");
@@ -667,25 +693,32 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                         returnGameMode = GameMode.valueOf(rawGameMode.toUpperCase(Locale.ROOT));
                     } catch (IllegalArgumentException exception) {
                         getLogger().warning("잘못된 부활 복귀 게임 모드입니다: " + rawGameMode);
+                        needsSave = true;
                     }
                 }
                 pendingRevivals.put(playerId,
                         new RevivalEntry(funded, position, forcedAlive, returnGameMode));
             } catch (IllegalArgumentException exception) {
                 getLogger().warning("config.yml의 game-over.pending-order에 잘못된 UUID가 있습니다: " + rawId);
+                needsSave = true;
             }
         }
 
         // 직전 버전의 관전자 UUID 목록은 부활권을 아직 받지 못한 대기자로 이전한다.
         for (String rawId : getConfig().getStringList("game-over.spectators")) {
             try {
-                pendingRevivals.putIfAbsent(UUID.fromString(rawId), new RevivalEntry(false, null));
+                UUID playerId = UUID.fromString(rawId);
+                if (pendingRevivals.putIfAbsent(playerId, new RevivalEntry(false, null)) == null) {
+                    needsSave = true;
+                }
             } catch (IllegalArgumentException exception) {
                 getLogger().warning("config.yml의 game-over.spectators에 잘못된 UUID가 있습니다: " + rawId);
+                needsSave = true;
             }
         }
         getConfig().set("game-over.spectators", null);
-        savePendingRevivals();
+        // 기존 버전 데이터 이전이나 잘못된 항목 정리가 필요한 경우에만 시작 시 저장한다.
+        if (needsSave) savePendingRevivals();
     }
 
     private void savePendingRevivals() {
