@@ -35,8 +35,10 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -114,8 +116,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private BukkitTask actionBarTask;
     private PacketListenerAbstract actionBarPacketListener;
     private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
-    private final Map<UUID, BukkitTask> deathCountdownTasks = new ConcurrentHashMap<>();
-    private final Map<UUID, BukkitTask> preparationTasks = new ConcurrentHashMap<>();
+    // Bukkit 이벤트와 스케줄러에서만 접근하므로 메인 스레드 전용 Map을 사용한다.
+    private final Map<UUID, BukkitTask> deathCountdownTasks = new HashMap<>();
+    private final Map<UUID, BukkitTask> preparationTasks = new HashMap<>();
+    private BukkitTask pendingSaveTask;
+    private boolean pendingSaveDirty;
     private final Set<UUID> preparingPendingPlayers = new HashSet<>();
     private final Set<UUID> completingRevivals = new HashSet<>();
     // LinkedHashMap preserves death order for FIFO revival allocation.
@@ -138,15 +143,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         command.setExecutor(this);
         command.setTabCompleter(this);
 
-        registerActionBarPacketListener();
-
         Bukkit.getScheduler().runTask(this, this::resumePendingRevivals);
         getLogger().info("공유 목숨 플러그인이 활성화되었습니다. 남은 목숨: " + remainingLives);
     }
 
     @Override
     public void onDisable() {
-        savePendingRevivals();
+        flushPendingRevivals();
         cancelAllDeathCountdowns();
         cancelAllPreparationTasks();
         completingRevivals.clear();
@@ -154,12 +157,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             actionBarTask.cancel();
             actionBarTask = null;
         }
-        if (actionBarPacketListener != null) {
-            if (Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-                PacketEvents.getAPI().getEventManager().unregisterListener(actionBarPacketListener);
-            }
-            actionBarPacketListener = null;
-        }
+        unregisterActionBarPacketListener();
         actionBarQuietUntilNanos.clear();
     }
 
@@ -191,13 +189,19 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         forceAllSpectatorsOnGameOver = getConfig().getBoolean("game-over.force-all-spectators", false);
 
         actionBarEnabled = getConfig().getBoolean("display.action-bar.enabled", true);
-        long configuredIntervalTicks = getConfig().getLong("display.action-bar.interval-ticks", 2L);
-        // 이전 기본값 20틱(1초)을 사용 중인 설정은 새 기본값 2틱(0.1초)으로 전환한다.
-        if (configuredIntervalTicks == 20L) {
-            configuredIntervalTicks = 2L;
-            getConfig().set("display.action-bar.interval-ticks", configuredIntervalTicks);
-        }
-        actionBarIntervalTicks = Math.max(1L, configuredIntervalTicks);
+        int intervalConfigVersion = getConfig().getInt(
+                "display.action-bar.interval-config-version", 0
+        );
+        boolean hasConfiguredInterval = getConfig().contains("display.action-bar.interval-ticks");
+        long configuredIntervalTicks = getConfig().getLong(
+                "display.action-bar.interval-ticks", ActionBarIntervalDefaults.DEFAULT_INTERVAL_TICKS
+        );
+        actionBarIntervalTicks = ActionBarIntervalDefaults.resolve(
+                intervalConfigVersion, hasConfiguredInterval, configuredIntervalTicks
+        );
+        getConfig().set("display.action-bar.interval-config-version",
+                ActionBarIntervalDefaults.CONFIG_VERSION);
+        getConfig().set("display.action-bar.interval-ticks", actionBarIntervalTicks);
         long quietPeriodTicks = Math.max(0L,
                 Math.min(1_728_000L, getConfig().getLong("display.action-bar.quiet-period-ticks", 100L)));
         actionBarQuietPeriodNanos = TimeUnit.MILLISECONDS.toNanos(quietPeriodTicks * 50L);
@@ -227,6 +231,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         loadPendingRevivals();
         restartActionBarTask();
+        syncActionBarPacketListener();
     }
 
     private void restartActionBarTask() {
@@ -241,7 +246,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         );
     }
 
-    private void registerActionBarPacketListener() {
+    private void syncActionBarPacketListener() {
+        if (!actionBarEnabled) {
+            unregisterActionBarPacketListener();
+            return;
+        }
+        if (actionBarPacketListener != null) return;
+
         actionBarPacketListener = new PacketListenerAbstract(PacketListenerPriority.MONITOR) {
             @Override
             public void onPacketSend(PacketSendEvent event) {
@@ -278,8 +289,18 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         PacketEvents.getAPI().getEventManager().registerListener(actionBarPacketListener);
     }
 
+    private void unregisterActionBarPacketListener() {
+        if (actionBarPacketListener == null) return;
+        if (Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
+            PacketEvents.getAPI().getEventManager().unregisterListener(actionBarPacketListener);
+        }
+        actionBarPacketListener = null;
+        actionBarQuietUntilNanos.clear();
+    }
+
     private void updateActionBar() {
-        if (Bukkit.getOnlinePlayers().isEmpty()) return;
+        Collection<? extends Player> onlinePlayers = Bukkit.getOnlinePlayers();
+        if (onlinePlayers.isEmpty()) return;
 
         String message = actionBarFormat
                 .replace("%lives%", Integer.toString(remainingLives))
@@ -293,7 +314,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         long now = System.nanoTime();
         Component actionBarComponent = cachedActionBarComponent;
 
-        for (Player player : Bukkit.getOnlinePlayers()) {
+        for (Player player : onlinePlayers) {
             if (player.isDead()) {
                 continue;
             }
@@ -609,6 +630,26 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void savePendingRevivals() {
+        pendingSaveDirty = true;
+        if (pendingSaveTask != null) return;
+
+        // 같은 틱에 여러 상태 변경이 발생해도 설정 파일은 한 번만 기록한다.
+        pendingSaveTask = Bukkit.getScheduler().runTaskLater(this, () -> {
+            pendingSaveTask = null;
+            if (pendingSaveDirty) persistPendingRevivals();
+        }, 1L);
+    }
+
+    private void flushPendingRevivals() {
+        if (pendingSaveTask != null) {
+            pendingSaveTask.cancel();
+            pendingSaveTask = null;
+        }
+        if (pendingSaveDirty) persistPendingRevivals();
+    }
+
+    private void persistPendingRevivals() {
+        pendingSaveDirty = false;
         getConfig().set("remaining-lives", remainingLives);
         List<String> order = new ArrayList<>();
         getConfig().set("game-over.pending-data", null);
@@ -1056,6 +1097,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
             case "reload": {
                 int oldAmount = remainingLives;
+                flushPendingRevivals();
                 cancelAllDeathCountdowns();
                 completingRevivals.clear();
                 loadSettings();

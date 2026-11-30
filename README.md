@@ -2,7 +2,7 @@
 
 Minecraft Java Edition 26.3 / Spigot 26.3 서버 프로젝트.
 
-## SharedLives 플러그인 (v1.1.2)
+## SharedLives 플러그인 (v1.1.3)
 
 서버 전체가 공유하는 목숨을 관리하는 플러그인이다. 프로젝트는 `SharedLives/` 디렉터리에 있다.
 
@@ -25,7 +25,7 @@ Minecraft Java Edition 26.3 / Spigot 26.3 서버 프로젝트.
 - 화면 아래쪽 Action Bar에 공유 목숨만 상시 표시
 - PacketEvents로 `ACTION_BAR` 패킷과 `SYSTEM_CHAT_MESSAGE (overlay=true)` 패킷을 모두 감지
 - 원본 패킷은 취소하거나 변경하지 않으며, 마지막 원본 패킷 이후 5초 동안 공유 목숨 표시를 중단
-- 공유 목숨 표시 갱신 주기는 기본 2틱(0.1초)으로 설정해 대기 종료 후 표시 지연을 줄임
+- 공유 목숨 표시 갱신 주기는 기본 20틱(1초)으로 설정해 대기 종료 후 표시 지연을 줄임
 
 ## 필수 플러그인
 
@@ -79,7 +79,8 @@ death-cost: 1
 display:
   action-bar:
     enabled: true
-    interval-ticks: 2
+    interval-config-version: 2
+    interval-ticks: 20
     quiet-period-ticks: 100
     format: "&e공유 목숨: &c%lives%"
 
@@ -90,7 +91,7 @@ game-over:
 - 기존 설정 파일의 시작 목숨이 이전 기본값 3개라면 6개로 자동 변경한다. 4개·5개처럼 직접 지정한 값과 현재 저장된 공유 목숨은 유지한다.
 - `/lives reset`은 `starting-lives` 값을 적용하며, 기본값은 6개다.
 - `display.action-bar.enabled`: 액션바 표시 여부
-- `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (기본 2틱 = 0.1초)
+- `display.action-bar.interval-ticks`: 공유 목숨 표시 갱신 주기 (기본 20틱 = 1초)
 - `display.action-bar.quiet-period-ticks`: 원본 액션바가 마지막으로 전송된 뒤 공유 목숨 표시를 재개하기까지의 대기 시간. 기본 100틱(5초)
 - `display.action-bar.format`: 표시 문구. `%lives%`와 `%death-cost%` 변수를 사용할 수 있다.
 - 액션바 문구 색상에는 `&e`, `&c`, `&7` 등의 색상 코드를 사용할 수 있다.
@@ -104,8 +105,17 @@ game-over:
 
 부활 대기열의 순서, 부활권 배정 상태 및 위치는 `config.yml`에 저장되어 서버 재시작 후에도 유지된다. 접속하지 않은 대기자는 재접속 시 부활 카운트다운을 이어서 받는다. 플러그인은 사망 직후 서버 측 부활 처리를 호출해 관전 모드로 전환하므로, 플레이어는 사망 화면에 갇히지 않고 대기 중에도 자유롭게 이동할 수 있다. 월드의 하드코어 설정은 `hardcore=true`로 유지한다.
 
-## v1.1.2 검증 및 배포
+## v1.1.3 검증 및 배포
 
 - `mvn --batch-mode clean verify`: 컴파일, FIFO 부활권 단위 테스트 및 JAR 패키징을 한 번에 수행
 - 단위 테스트는 FIFO 순서, 이미 부활권이 배정된 대기자 건너뛰기, 신규 대기자 등록, 전체 관전 복구, 시작 목숨 마이그레이션 및 사용자 설정 보존을 확인
 - GitHub Release에는 최신 버전의 변경 사항만 담은 `RELEASE_NOTES.md`, JAR 및 SHA-256 체크섬을 첨부
+
+
+## v1.1.3 자원 사용 최적화
+
+- 액션바 기본 갱신 주기를 2틱에서 20틱으로 변경해 플레이어별 반복 패킷 전송을 10분의 1 수준으로 줄임
+- 액션바 표시를 비활성화하면 PacketEvents 패킷 감지 리스너도 등록하지 않음
+- 사망·부활·접속 처리 중 같은 틱에 발생한 설정 저장 요청을 하나로 합침
+- 플러그인 종료 및 설정 다시 불러오기 전에는 대기 중인 저장을 즉시 완료
+- Bukkit 메인 스레드에서만 사용하는 작업 추적 자료구조를 동시성 자료구조에서 일반 HashMap으로 변경

@@ -22,5 +22,5 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v7
         with:
-          name: SharedLives-1.1.2
-          path: SharedLives/target/SharedLives-1.1.2.jar
+          name: SharedLives-1.1.3
+          path: SharedLives/target/SharedLives-1.1.3.jar
