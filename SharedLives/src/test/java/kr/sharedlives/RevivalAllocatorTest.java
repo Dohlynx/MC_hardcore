@@ -105,8 +105,19 @@ class RevivalAllocatorTest {
 
     @Test
     void detectsGameOverAfterReservedRevivalTicketsConsumeTheLastLife() {
-        // /lives set 1로 대기자 한 명에게 부활권을 예약하면 최종 잔액은 0이 된다.
-        assertTrue(RevivalAllocator.shouldAnnounceGameOver(2, 0));
+        UUID waiter = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(waiter, new Ticket(false));
+
+        int remainingLives = 1;
+        List<UUID> funded = RevivalAllocator.allocateOldest(
+                queue, remainingLives, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+        remainingLives -= funded.size();
+
+        assertEquals(List.of(waiter), funded);
+        assertEquals(0, remainingLives);
+        assertTrue(RevivalAllocator.shouldAnnounceGameOver(2, remainingLives));
         assertTrue(RevivalAllocator.shouldAnnounceGameOver(1, 0));
         assertFalse(RevivalAllocator.shouldAnnounceGameOver(2, 1));
         assertFalse(RevivalAllocator.shouldAnnounceGameOver(0, 0));
