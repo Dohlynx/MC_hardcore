@@ -1,5 +1,8 @@
+# 설정 파일 형식 버전 (플러그인이 자동으로 관리)
+config-version: 2
+
 # 최초 설치 시 사용할 공유 목숨 수
-starting-lives: 3
+starting-lives: 6
 
 # 사망할 때 차감할 공유 목숨 수 (0이면 차감하지 않음)
 death-cost: 1
