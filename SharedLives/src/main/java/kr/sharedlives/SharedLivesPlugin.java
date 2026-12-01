@@ -724,7 +724,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     return;
                 }
 
-                PacketType packetType = event.getPacketType();
+                var packetType = event.getPacketType();
                 if (packetType != PacketType.Play.Server.ACTION_BAR
                         && packetType != PacketType.Play.Server.SYSTEM_CHAT_MESSAGE
                         && packetType != PacketType.Play.Server.SET_PASSENGERS) {
