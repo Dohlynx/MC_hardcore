@@ -141,7 +141,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private BukkitTask actionBarTask;
     private PacketListenerAbstract actionBarPacketListener;
     private final ActionBarQuietPeriod actionBarQuietPeriod = new ActionBarQuietPeriod();
-    private final Set<UUID> customItemUsePending = new HashSet<>();
+    private final CustomItemUseGate customItemUseGate = new CustomItemUseGate();
     // Bukkit 이벤트와 스케줄러에서만 접근하므로 메인 스레드 전용 Map을 사용한다.
     private final Map<UUID, BukkitTask> deathCountdownTasks = new HashMap<>();
     private final Map<UUID, BukkitTask> preparationTasks = new HashMap<>();
@@ -306,11 +306,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         UUID playerId = player.getUniqueId();
         // PlayerInteractEvent는 메인 손과 보조 손으로 각각 발생할 수 있다.
         // 첫 번째 커스텀 아이템 사용을 해당 틱에 표시해 두 번째 손의 중복 사용을 막는다.
-        if (!customItemUsePending.add(playerId)) {
+        CustomItemUseGate.Token useToken = customItemUseGate.acquire(playerId);
+        if (useToken == null) {
             return;
         }
+        // 로그아웃 후 즉시 재접속한 경우 이전 세션의 지연 작업이 새 사용 잠금을 해제하지 못하게 토큰을 비교한다.
         Bukkit.getScheduler().runTaskLater(this,
-                () -> customItemUsePending.remove(playerId), 1L);
+                () -> customItemUseGate.release(playerId, useToken), 1L);
 
         if (returnCompass) {
             useReturnCompass(player, hand);
@@ -547,7 +549,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
         unregisterActionBarPacketListener();
         actionBarQuietPeriod.clear();
-        customItemUsePending.clear();
+        customItemUseGate.clear();
         removeCustomRecipes();
         restoreImmediateRespawnRules();
     }
@@ -946,7 +948,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         actionBarQuietPeriod.remove(playerId);
-        customItemUsePending.remove(playerId);
+        customItemUseGate.release(playerId);
         waitingForRevivalWorld.remove(playerId);
         cancelDeathCountdown(playerId);
         BukkitTask preparationTask = preparationTasks.remove(playerId);
