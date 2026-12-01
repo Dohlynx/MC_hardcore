@@ -104,6 +104,15 @@ class RevivalAllocatorTest {
     }
 
     @Test
+    void resumesFundedRevivalAndUnfundedForcedSpectatorRestoreWhenWorldLoads() {
+        assertTrue(RevivalAllocator.shouldResumeAtWorldLoad(true, false, true));
+        assertTrue(RevivalAllocator.shouldResumeAtWorldLoad(true, true, false));
+        assertTrue(RevivalAllocator.shouldResumeAtWorldLoad(false, true, false));
+        assertFalse(RevivalAllocator.shouldResumeAtWorldLoad(false, true, true));
+        assertFalse(RevivalAllocator.shouldResumeAtWorldLoad(false, false, false));
+    }
+
+    @Test
     void detectsGameOverAfterReservedRevivalTicketsConsumeTheLastLife() {
         UUID waiter = UUID.randomUUID();
         LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
