@@ -1,5 +1,6 @@
 package kr.sharedlives;
 
+import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -26,13 +27,15 @@ class CustomRecipeLayoutsTest {
     }
 
     @Test
-    void lifeCrystalPlacesGoldenAppleInCenterAndEightDiamondsAroundIt() {
+    void lifeCrystalUsesGoldenAppleIngredientAndProducesNetherStar() {
         List<String> pattern = CustomRecipeLayouts.LIFE_CRYSTAL_PATTERN;
 
         assertEquals(List.of("DDD", "DGD", "DDD"), pattern);
         assertEquals(8, count(pattern, 'D'));
         assertEquals(1, count(pattern, 'G'));
         assertEquals('G', pattern.get(1).charAt(1));
+        assertEquals(Material.GOLDEN_APPLE, CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT);
+        assertEquals(Material.NETHER_STAR, CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE);
     }
 
     private static long count(List<String> pattern, char symbol) {
