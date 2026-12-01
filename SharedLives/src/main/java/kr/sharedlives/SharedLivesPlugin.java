@@ -796,6 +796,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         Component actionBarComponent = cachedActionBarComponent;
+        long nowNanos = System.nanoTime();
 
         for (Player player : onlinePlayers) {
             if (player.isDead()) {
@@ -806,7 +807,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
             // quiet 확인과 패킷 전송을 하나의 잠금으로 처리한다.
             // PacketEvents 수신 스레드가 새 대기 시간을 기록하는 순간에 공유 액션바가 끼어드는 경쟁 조건을 막는다.
-            actionBarQuietPeriod.runIfAllowed(playerId, System.nanoTime(), () ->
+            actionBarQuietPeriod.runIfAllowed(playerId, nowNanos, () ->
                     PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
                             player, new WrapperPlayServerActionBar(actionBarComponent)
                     )
