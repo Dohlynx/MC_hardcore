@@ -288,6 +288,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         if (hand == null) return;
 
         Player player = event.getPlayer();
+        // 양손에 각각 커스텀 아이템을 들고 있어도 한 번의 우클릭으로 양쪽이 모두 사용되지 않게 한다.
+        if (hand == EquipmentSlot.OFF_HAND
+                && (isReturnCompassItem(player.getInventory().getItemInMainHand())
+                || isLifeCrystalItem(player.getInventory().getItemInMainHand()))) {
+            return;
+        }
+
         ItemStack held = getItemInHand(player, hand);
         if (isReturnCompassItem(held)) {
             event.setCancelled(true);
