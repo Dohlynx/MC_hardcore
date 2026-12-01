@@ -198,7 +198,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         );
         lifeCrystalRecipe.shape(CustomRecipeLayouts.LIFE_CRYSTAL_PATTERN.toArray(String[]::new));
         lifeCrystalRecipe.setIngredient('D', Material.DIAMOND);
-        lifeCrystalRecipe.setIngredient('G', Material.GOLDEN_APPLE);
+        lifeCrystalRecipe.setIngredient('G', CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT);
         Bukkit.addRecipe(lifeCrystalRecipe);
     }
 
@@ -227,7 +227,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private ItemStack createLifeCrystalItem(int amount) {
-        ItemStack item = new ItemStack(Material.GOLDEN_APPLE, amount);
+        ItemStack item = new ItemStack(CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE, amount);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatColor.LIGHT_PURPLE + "생명의 결정");
         meta.setLore(List.of(ChatColor.GRAY + "사용하면 공유 목숨이 1개 추가됩니다."));
@@ -251,7 +251,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private boolean isLifeCrystalItem(ItemStack item) {
-        return hasCustomItemMarker(item, Material.GOLDEN_APPLE, lifeCrystalItemKey);
+        return hasCustomItemMarker(item, CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE, lifeCrystalItemKey)
+                // v1.2.2에서 제작된 황금 사과형 생명의 결정도 계속 사용할 수 있게 호환한다.
+                || hasCustomItemMarker(item, CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT, lifeCrystalItemKey);
     }
 
     private ItemStack getItemInHand(Player player, EquipmentSlot hand) {
@@ -281,10 +283,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onCustomItemUse(PlayerInteractEvent event) {
-        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR
-                && event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) {
+        // RIGHT_CLICK_AIR는 바닐라가 할 동작이 없다는 이유로 블록 상호작용만 DENY가 될 수 있다.
+        // ignoreCancelled=true 대신 아이템 사용 자체가 명시적으로 거부됐는지만 확인한다.
+        if (!CustomItemUsePolicy.shouldHandle(event.getAction(), event.useItemInHand())) {
             return;
         }
         EquipmentSlot hand = event.getHand();
@@ -296,6 +299,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         boolean lifeCrystal = isLifeCrystalItem(held);
         if (!returnCompass && !lifeCrystal) return;
 
+        // 바닐라가 사용 결과가 없다고 미리 취소한 이벤트도 커스텀 아이템은 직접 처리한다.
+        // 이 취소를 무시하면 황금 사과형 구버전 생명의 결정이 음식으로 소비될 수 있다.
         event.setCancelled(true);
 
         UUID playerId = player.getUniqueId();

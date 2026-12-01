@@ -2,9 +2,9 @@
 
 Minecraft Java Edition 26.3 기반 Spigot 서버 프로젝트다. 주요 플러그인인 **SharedLives**는 서버에 접속한 플레이어가 하나의 목숨 수를 공유하도록 관리한다.
 
-- 최신 버전: **1.2.2**
-- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.2/SharedLives-1.2.2.jar)
-- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.2/SharedLives-1.2.2.jar.sha256)
+- 최신 버전: **1.2.3**
+- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.3/SharedLives-1.2.3.jar)
+- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.3/SharedLives-1.2.3.jar.sha256)
 - [변경 이력](SharedLives/CHANGELOG.md)
 
 ## 기능
@@ -47,7 +47,15 @@ P   A
 
 ### 생명의 결정
 
-황금 사과를 제작대 중앙에 놓고 나머지 8칸을 다이아몬드로 채워 제작한다. 우클릭하면 공유 목숨 1개가 추가된다. 부활 대기자가 있으면 FIFO 순서에 따라 먼저 부활권을 배정한 뒤 아이템을 소모한다.
+황금 사과를 제작대 중앙에 놓고 나머지 8칸을 다이아몬드로 채워 제작한다.
+
+```text
+D D D
+D G D
+D D D
+```
+
+`D`는 다이아몬드, `G`는 황금 사과다. 조합 결과는 네더의 별 모양의 커스텀 아이템인 '생명의 결정'이다. 우클릭하면 공유 목숨 1개가 추가된다. 부활 대기자가 있으면 FIFO 순서에 따라 먼저 부활권을 배정한 뒤 아이템을 소모한다. 이전 버전에서 제작한 황금 사과 모양의 생명의 결정도 사용할 수 있다.
 
 ## 설치
 
@@ -58,7 +66,7 @@ P   A
 - Java 25
 - PacketEvents 2.14.0
 
-1. [SharedLives 1.2.2 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.2/SharedLives-1.2.2.jar)을 받는다.
+1. [SharedLives 1.2.3 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.3/SharedLives-1.2.3.jar)을 받는다.
 2. [PacketEvents 2.14.0 Spigot 빌드](https://modrinth.com/plugin/packetevents/version/2.14.0%2Bspigot)를 받는다.
 3. 두 JAR 파일을 서버의 `plugins` 폴더에 넣고 서버를 재시작한다.
 
@@ -129,4 +137,4 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-빌드 결과는 `SharedLives/target/SharedLives-1.2.2.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
+빌드 결과는 `SharedLives/target/SharedLives-1.2.3.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
