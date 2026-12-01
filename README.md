@@ -2,9 +2,9 @@
 
 Minecraft Java Edition 26.3 기반 Spigot 서버 프로젝트다. 주요 플러그인인 **SharedLives**는 서버에 접속한 플레이어가 하나의 목숨 수를 공유하도록 관리한다.
 
-- 최신 버전: **1.2.3**
-- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.3/SharedLives-1.2.3.jar)
-- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.3/SharedLives-1.2.3.jar.sha256)
+- 최신 버전: **1.2.4**
+- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.4/SharedLives-1.2.4.jar)
+- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.4/SharedLives-1.2.4.jar.sha256)
 - [변경 이력](SharedLives/CHANGELOG.md)
 
 ## 기능
@@ -66,7 +66,7 @@ D D D
 - Java 25
 - PacketEvents 2.14.0
 
-1. [SharedLives 1.2.3 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.3/SharedLives-1.2.3.jar)을 받는다.
+1. [SharedLives 1.2.4 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.4/SharedLives-1.2.4.jar)을 받는다.
 2. [PacketEvents 2.14.0 Spigot 빌드](https://modrinth.com/plugin/packetevents/version/2.14.0%2Bspigot)를 받는다.
 3. 두 JAR 파일을 서버의 `plugins` 폴더에 넣고 서버를 재시작한다.
 
@@ -137,4 +137,4 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-빌드 결과는 `SharedLives/target/SharedLives-1.2.3.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
+빌드 결과는 `SharedLives/target/SharedLives-1.2.4.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
