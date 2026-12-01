@@ -664,17 +664,26 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         World world = event.getWorld();
         syncImmediateRespawnRule(world);
 
-        // 저장된 부활 위치의 월드가 다시 로드되면 대기 중인 온라인 플레이어의 부활을 재개한다.
+        // 저장된 위치의 월드가 다시 로드되면 부활 또는 강제 관전 해제를 재개한다.
         for (UUID playerId : new ArrayList<>(waitingForRevivalWorld)) {
             RevivalEntry entry = pendingRevivals.get(playerId);
-            if (entry == null || !entry.funded || entry.position == null
-                    || !entry.position.worldName.equals(world.getName())) {
+            if (entry == null || entry.position == null
+                    || !entry.position.worldName.equals(world.getName())
+                    || !RevivalAllocator.shouldResumeAtWorldLoad(
+                            entry.funded, entry.forcedAlive, forceAllSpectatorsOnGameOver)) {
                 continue;
             }
+
             Player player = Bukkit.getPlayer(playerId);
-            if (player != null && player.isOnline()) {
-                waitingForRevivalWorld.remove(playerId);
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+
+            waitingForRevivalWorld.remove(playerId);
+            if (entry.funded) {
                 Bukkit.getScheduler().runTask(this, () -> finishRevival(player, 0));
+            } else {
+                restoreForcedSpectator(player);
             }
         }
     }
@@ -1050,11 +1059,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         if (player.isDead()) {
             // 관전 전환 대상자가 실제 사망했다면, 일반 사망 처리에서 대기열 상태를 갱신하도록 둔다.
+            waitingForRevivalWorld.remove(playerId);
             return false;
         }
 
         Location originalLocation = entry.position == null ? null : entry.position.resolve();
         if (entry.position != null && originalLocation == null) {
+            waitingForRevivalWorld.add(playerId);
             getLogger().warning("플레이어 " + player.getName()
                     + "의 복귀 월드가 아직 불러와지지 않아 관전 해제를 보류합니다: "
                     + entry.position.worldName);
@@ -1080,6 +1091,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return false;
         }
 
+        waitingForRevivalWorld.remove(playerId);
         pendingRevivals.remove(playerId);
         if (persist) savePendingRevivals();
         return true;
