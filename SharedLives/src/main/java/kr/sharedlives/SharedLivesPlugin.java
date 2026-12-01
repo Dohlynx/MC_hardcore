@@ -198,7 +198,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         );
         lifeCrystalRecipe.shape(CustomRecipeLayouts.LIFE_CRYSTAL_PATTERN.toArray(String[]::new));
         lifeCrystalRecipe.setIngredient('D', Material.DIAMOND);
-        lifeCrystalRecipe.setIngredient('N', Material.NETHER_STAR);
+        lifeCrystalRecipe.setIngredient('G', CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT);
         Bukkit.addRecipe(lifeCrystalRecipe);
     }
 
@@ -227,7 +227,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private ItemStack createLifeCrystalItem(int amount) {
-        ItemStack item = new ItemStack(Material.NETHER_STAR, amount);
+        ItemStack item = new ItemStack(CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE, amount);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatColor.LIGHT_PURPLE + "생명의 결정");
         meta.setLore(List.of(ChatColor.GRAY + "사용하면 공유 목숨이 1개 추가됩니다."));
@@ -252,8 +252,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private boolean isLifeCrystalItem(ItemStack item) {
         // v1.2.2 이전에 제작된 황금 사과형 생명의 결정도 계속 사용할 수 있게 호환한다.
-        return hasCustomItemMarker(item, Material.NETHER_STAR, lifeCrystalItemKey)
-                || hasCustomItemMarker(item, Material.GOLDEN_APPLE, lifeCrystalItemKey);
+        return hasCustomItemMarker(item, CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE, lifeCrystalItemKey)
+                // v1.2.2에서 제작된 황금 사과형 생명의 결정도 계속 사용할 수 있게 호환한다.
+                || hasCustomItemMarker(item, CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT, lifeCrystalItemKey);
     }
 
     private ItemStack getItemInHand(Player player, EquipmentSlot hand) {
