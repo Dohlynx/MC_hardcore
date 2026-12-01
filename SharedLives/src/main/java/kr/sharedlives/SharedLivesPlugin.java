@@ -16,6 +16,8 @@ import org.bukkit.GameMode;
 import org.bukkit.GameRule;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -28,11 +30,19 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.meta.BundleMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -46,6 +56,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,6 +65,17 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public final class SharedLivesPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String PREFIX = ChatColor.GOLD + "[공유 목숨] " + ChatColor.RESET;
+
+    private NamespacedKey returnCompassItemKey;
+    private NamespacedKey lifeCrystalItemKey;
+    private NamespacedKey pendingReturnCompassKey;
+    private NamespacedKey lastDeathWorldKey;
+    private NamespacedKey lastDeathXKey;
+    private NamespacedKey lastDeathYKey;
+    private NamespacedKey lastDeathZKey;
+    private NamespacedKey lastDeathYawKey;
+    private NamespacedKey lastDeathPitchKey;
+    private List<NamespacedKey> customRecipeKeys = Collections.emptyList();
 
     private static final class SavedPosition {
         private final String worldName;
@@ -131,11 +153,346 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     // LinkedHashMap preserves death order for FIFO revival allocation.
     private final LinkedHashMap<UUID, RevivalEntry> pendingRevivals = new LinkedHashMap<>();
 
+
+    private void initializeCustomItemKeys() {
+        returnCompassItemKey = new NamespacedKey(this, "return_compass_item");
+        lifeCrystalItemKey = new NamespacedKey(this, "life_crystal_item");
+        pendingReturnCompassKey = new NamespacedKey(this, "pending_return_compasses");
+        lastDeathWorldKey = new NamespacedKey(this, "last_death_world");
+        lastDeathXKey = new NamespacedKey(this, "last_death_x");
+        lastDeathYKey = new NamespacedKey(this, "last_death_y");
+        lastDeathZKey = new NamespacedKey(this, "last_death_z");
+        lastDeathYawKey = new NamespacedKey(this, "last_death_yaw");
+        lastDeathPitchKey = new NamespacedKey(this, "last_death_pitch");
+    }
+
+    private void registerCustomRecipes() {
+        customRecipeKeys = List.of(
+                new NamespacedKey(this, "return_compass_pearls_top"),
+                new NamespacedKey(this, "return_compass_pearls_bottom"),
+                new NamespacedKey(this, "return_compass_pearls_left"),
+                new NamespacedKey(this, "return_compass_pearls_right"),
+                new NamespacedKey(this, "life_crystal")
+        );
+
+        for (NamespacedKey key : customRecipeKeys) {
+            Bukkit.removeRecipe(key);
+        }
+
+        for (int i = 0; i < CustomRecipeLayouts.RETURN_COMPASS_PATTERNS.size(); i++) {
+            NamespacedKey key = customRecipeKeys.get(i);
+            ShapedRecipe recipe = new ShapedRecipe(
+                    key, createReturnCompassItem(1)
+            );
+            List<String> pattern = CustomRecipeLayouts.RETURN_COMPASS_PATTERNS.get(i);
+            recipe.shape(pattern.toArray(String[]::new));
+            recipe.setIngredient('P', Material.ENDER_PEARL);
+            recipe.setIngredient('A', Material.AMETHYST_SHARD);
+            recipe.setIngredient('C', Material.COMPASS);
+            Bukkit.addRecipe(recipe);
+        }
+
+        NamespacedKey lifeCrystalRecipeKey = customRecipeKeys.getLast();
+        ShapedRecipe lifeCrystalRecipe = new ShapedRecipe(
+                lifeCrystalRecipeKey, createLifeCrystalItem(1)
+        );
+        lifeCrystalRecipe.shape(CustomRecipeLayouts.LIFE_CRYSTAL_PATTERN.toArray(String[]::new));
+        lifeCrystalRecipe.setIngredient('D', Material.DIAMOND);
+        lifeCrystalRecipe.setIngredient('G', Material.GOLDEN_APPLE);
+        Bukkit.addRecipe(lifeCrystalRecipe);
+    }
+
+    private void removeCustomRecipes() {
+        for (NamespacedKey key : customRecipeKeys) {
+            Bukkit.removeRecipe(key);
+        }
+    }
+
+    private void discoverCustomRecipes(Player player) {
+        for (NamespacedKey key : customRecipeKeys) {
+            player.discoverRecipe(key);
+        }
+    }
+
+    private ItemStack createReturnCompassItem(int amount) {
+        ItemStack item = new ItemStack(Material.RECOVERY_COMPASS, amount);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.AQUA + "귀환 나침반");
+        meta.setLore(List.of(ChatColor.GRAY + "마지막 사망 위치로 귀환합니다."));
+        meta.getPersistentDataContainer().set(returnCompassItemKey, PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack createLifeCrystalItem(int amount) {
+        ItemStack item = new ItemStack(Material.GOLDEN_APPLE, amount);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.LIGHT_PURPLE + "생명의 결정");
+        meta.setLore(List.of(ChatColor.GRAY + "사용하면 공유 목숨이 1개 추가됩니다."));
+        meta.getPersistentDataContainer().set(lifeCrystalItemKey, PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private boolean isReturnCompassItem(ItemStack item) {
+        if (item == null || item.getType() != Material.RECOVERY_COMPASS || !item.hasItemMeta()) {
+            return false;
+        }
+        Byte marker = item.getItemMeta().getPersistentDataContainer()
+                .get(returnCompassItemKey, PersistentDataType.BYTE);
+        return marker != null && marker == (byte) 1;
+    }
+
+    private boolean isLifeCrystalItem(ItemStack item) {
+        if (item == null || item.getType() != Material.GOLDEN_APPLE || !item.hasItemMeta()) {
+            return false;
+        }
+        Byte marker = item.getItemMeta().getPersistentDataContainer()
+                .get(lifeCrystalItemKey, PersistentDataType.BYTE);
+        return marker != null && marker == (byte) 1;
+    }
+
+    private ItemStack getItemInHand(Player player, EquipmentSlot hand) {
+        return hand == EquipmentSlot.OFF_HAND
+                ? player.getInventory().getItemInOffHand()
+                : player.getInventory().getItemInMainHand();
+    }
+
+    private void consumeOneFromHand(Player player, EquipmentSlot hand) {
+        ItemStack held = getItemInHand(player, hand);
+        if (held == null || held.getType().isAir()) return;
+
+        if (held.getAmount() <= 1) {
+            if (hand == EquipmentSlot.OFF_HAND) {
+                player.getInventory().setItemInOffHand(null);
+            } else {
+                player.getInventory().setItemInMainHand(null);
+            }
+            return;
+        }
+
+        held.setAmount(held.getAmount() - 1);
+        if (hand == EquipmentSlot.OFF_HAND) {
+            player.getInventory().setItemInOffHand(held);
+        } else {
+            player.getInventory().setItemInMainHand(held);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCustomItemUse(PlayerInteractEvent event) {
+        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR
+                && event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        EquipmentSlot hand = event.getHand();
+        if (hand == null) return;
+
+        Player player = event.getPlayer();
+        ItemStack held = getItemInHand(player, hand);
+        if (isReturnCompassItem(held)) {
+            event.setCancelled(true);
+            useReturnCompass(player, hand);
+        } else if (isLifeCrystalItem(held)) {
+            event.setCancelled(true);
+            useLifeCrystal(player, hand);
+        }
+    }
+
+    private void useReturnCompass(Player player, EquipmentSlot hand) {
+        UUID playerId = player.getUniqueId();
+        if (pendingRevivals.containsKey(playerId)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "부활 절차가 끝난 뒤 사용할 수 있습니다.");
+            return;
+        }
+
+        Location destination = getLastDeathLocation(player);
+        if (destination == null) {
+            player.sendMessage(PREFIX + ChatColor.RED
+                    + "마지막 사망 위치가 없거나 해당 월드가 로드되지 않았습니다.");
+            return;
+        }
+
+        if (!player.teleport(destination)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "마지막 사망 위치로 이동하지 못했습니다. 아이템은 소모되지 않았습니다.");
+            return;
+        }
+
+        consumeOneFromHand(player, hand);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "마지막 사망 위치로 이동했습니다.");
+    }
+
+    private void useLifeCrystal(Player player, EquipmentSlot hand) {
+        if (remainingLives == Integer.MAX_VALUE) {
+            player.sendMessage(PREFIX + ChatColor.RED + "공유 목숨이 최대 수에 도달해 사용할 수 없습니다.");
+            return;
+        }
+
+        int previousLives = remainingLives;
+        int funded = setLives(previousLives + 1);
+        String detail = funded > 0
+                ? " 부활 대기자 " + funded + "명에게 부활권을 배정했습니다. 남은 공유 목숨: "
+                        + remainingLives + "개."
+                : " (" + previousLives + " → " + remainingLives + ")";
+        Bukkit.broadcastMessage(PREFIX + ChatColor.GREEN + "생명의 결정이 사용되어 공유 목숨 1개가 추가됐습니다."
+                + detail);
+        consumeOneFromHand(player, hand);
+    }
+
+    private void saveLastDeathLocation(Player player) {
+        Location location = player.getLocation();
+        if (location.getWorld() == null) return;
+
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        data.set(lastDeathWorldKey, PersistentDataType.STRING, location.getWorld().getUID().toString());
+        data.set(lastDeathXKey, PersistentDataType.DOUBLE, location.getX());
+        data.set(lastDeathYKey, PersistentDataType.DOUBLE, location.getY());
+        data.set(lastDeathZKey, PersistentDataType.DOUBLE, location.getZ());
+        data.set(lastDeathYawKey, PersistentDataType.FLOAT, location.getYaw());
+        data.set(lastDeathPitchKey, PersistentDataType.FLOAT, location.getPitch());
+    }
+
+    private Location getLastDeathLocation(Player player) {
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        String rawWorldId = data.get(lastDeathWorldKey, PersistentDataType.STRING);
+        if (rawWorldId == null) return null;
+
+        UUID worldId;
+        try {
+            worldId = UUID.fromString(rawWorldId);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+
+        World world = Bukkit.getWorld(worldId);
+        Double x = data.get(lastDeathXKey, PersistentDataType.DOUBLE);
+        Double y = data.get(lastDeathYKey, PersistentDataType.DOUBLE);
+        Double z = data.get(lastDeathZKey, PersistentDataType.DOUBLE);
+        Float yaw = data.get(lastDeathYawKey, PersistentDataType.FLOAT);
+        Float pitch = data.get(lastDeathPitchKey, PersistentDataType.FLOAT);
+        if (world == null || x == null || y == null || z == null || yaw == null || pitch == null) {
+            return null;
+        }
+        return new Location(world, x, y, z, yaw, pitch);
+    }
+
+    private int preserveReturnCompasses(PlayerDeathEvent event) {
+        Player player = event.getEntity();
+        int inventoryCount = removeReturnCompassesFromInventory(player);
+        int dropCount = removeReturnCompassesFromDrops(event.getDrops());
+        int preservedCount = Math.max(inventoryCount, dropCount);
+        if (preservedCount <= 0) return 0;
+
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        int previous = data.getOrDefault(pendingReturnCompassKey, PersistentDataType.INTEGER, 0);
+        long total = (long) previous + preservedCount;
+        data.set(pendingReturnCompassKey, PersistentDataType.INTEGER, (int) Math.min(Integer.MAX_VALUE, total));
+        player.sendMessage(PREFIX + ChatColor.YELLOW + "귀환 나침반 " + preservedCount
+                + "개는 부활 후 반환됩니다.");
+        return preservedCount;
+    }
+
+    private int removeReturnCompassesFromInventory(Player player) {
+        var inventory = player.getInventory();
+        ItemStack[] contents = inventory.getContents();
+        int removed = 0;
+
+        for (int slot = 0; slot < contents.length; slot++) {
+            ItemStack item = contents[slot];
+            if (isReturnCompassItem(item)) {
+                removed += item.getAmount();
+                inventory.setItem(slot, null);
+                continue;
+            }
+
+            int nestedRemoved = removeReturnCompassesFromBundle(item);
+            if (nestedRemoved > 0) {
+                inventory.setItem(slot, item);
+                removed += nestedRemoved;
+            }
+        }
+        return removed;
+    }
+
+    private int removeReturnCompassesFromDrops(List<ItemStack> drops) {
+        int removed = 0;
+        Iterator<ItemStack> iterator = drops.iterator();
+        while (iterator.hasNext()) {
+            ItemStack item = iterator.next();
+            if (isReturnCompassItem(item)) {
+                removed += item.getAmount();
+                iterator.remove();
+                continue;
+            }
+            removed += removeReturnCompassesFromBundle(item);
+        }
+        return removed;
+    }
+
+    private int removeReturnCompassesFromBundle(ItemStack container) {
+        if (container == null || container.getType().isAir() || !container.hasItemMeta()) return 0;
+        ItemMeta meta = container.getItemMeta();
+        if (!(meta instanceof BundleMeta bundleMeta) || !bundleMeta.hasItems()) return 0;
+
+        List<ItemStack> retained = new ArrayList<>();
+        int removed = 0;
+        for (ItemStack nested : bundleMeta.getItems()) {
+            if (isReturnCompassItem(nested)) {
+                removed += nested.getAmount();
+                continue;
+            }
+            removed += removeReturnCompassesFromBundle(nested);
+            retained.add(nested);
+        }
+
+        if (removed > 0) {
+            bundleMeta.setItems(retained);
+            container.setItemMeta(bundleMeta);
+        }
+        return removed;
+    }
+
+    private void restorePendingReturnCompasses(Player player) {
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        int pending = data.getOrDefault(pendingReturnCompassKey, PersistentDataType.INTEGER, 0);
+        if (pending <= 0) return;
+
+        int remaining = pending;
+        int maxStackSize = Material.RECOVERY_COMPASS.getMaxStackSize();
+        while (remaining > 0) {
+            int amount = Math.min(maxStackSize, remaining);
+            ItemStack item = createReturnCompassItem(amount);
+            for (ItemStack leftover : player.getInventory().addItem(item).values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+            }
+            remaining -= amount;
+        }
+
+        data.remove(pendingReturnCompassKey);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "귀환 나침반 " + pending + "개를 돌려받았습니다.");
+    }
+
+    private void sendLastDeathLocation(Player player) {
+        Location location = getLastDeathLocation(player);
+        if (location == null || location.getWorld() == null) return;
+
+        player.sendMessage(PREFIX + ChatColor.GRAY + "마지막 사망 위치: "
+                + ChatColor.WHITE + location.getWorld().getName()
+                + " X: " + location.getBlockX()
+                + " Y: " + location.getBlockY()
+                + " Z: " + location.getBlockZ());
+    }
+
     @Override
     public void onEnable() {
         cancelAllPreparationTasks();
         completingRevivals.clear();
         saveDefaultConfig();
+        initializeCustomItemKeys();
+        registerCustomRecipes();
+        for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+            discoverCustomRecipes(onlinePlayer);
+        }
         loadSettings();
         getServer().getPluginManager().registerEvents(this, this);
 
@@ -165,6 +522,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
         unregisterActionBarPacketListener();
         actionBarQuietUntilNanos.clear();
+        removeCustomRecipes();
         restoreImmediateRespawnRules();
     }
 
@@ -500,10 +858,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         };
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
         UUID playerId = player.getUniqueId();
+        saveLastDeathLocation(player);
+        preserveReturnCompasses(event);
         RevivalEntry existingEntry = pendingRevivals.get(playerId);
         boolean previouslyFunded = existingEntry != null && existingEntry.forcedAlive && existingEntry.funded;
         if (existingEntry != null && existingEntry.forcedAlive) {
@@ -1013,6 +1373,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return;
         }
 
+        restorePendingReturnCompasses(player);
+        if (!entry.forcedAlive) {
+            sendLastDeathLocation(player);
+        }
+
         pendingRevivals.remove(playerId);
         savePendingRevivals();
     }
@@ -1069,6 +1434,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        discoverCustomRecipes(player);
         UUID playerId = player.getUniqueId();
 
         if (isGameOver() && forceAllSpectatorsOnGameOver && !pendingRevivals.containsKey(playerId)) {
