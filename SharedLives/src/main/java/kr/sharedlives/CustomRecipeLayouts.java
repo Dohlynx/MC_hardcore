@@ -2,6 +2,8 @@ package kr.sharedlives;
 
 import java.util.List;
 
+import org.bukkit.Material;
+
 /**
  * Crafting-grid layouts for SharedLives custom items.
  *
@@ -17,9 +19,12 @@ public final class CustomRecipeLayouts {
             List.of("A P", "ACP", "A P")
     );
 
+    public static final Material LIFE_CRYSTAL_CENTER_INGREDIENT = Material.GOLDEN_APPLE;
+    public static final Material LIFE_CRYSTAL_RESULT_TYPE = Material.NETHER_STAR;
+
     public static final List<String> LIFE_CRYSTAL_PATTERN = List.of(
             "DDD",
-            "DND",
+            "DGD",
             "DDD"
     );
 
