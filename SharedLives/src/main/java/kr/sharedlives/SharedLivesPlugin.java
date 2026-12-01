@@ -724,12 +724,18 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     return;
                 }
 
+                PacketType packetType = event.getPacketType();
+                if (packetType != PacketType.Play.Server.ACTION_BAR
+                        && packetType != PacketType.Play.Server.SYSTEM_CHAT_MESSAGE
+                        && packetType != PacketType.Play.Server.SET_PASSENGERS) {
+                    return;
+                }
+
                 Object packetPlayer = event.getPlayer();
                 if (!(packetPlayer instanceof Player player)) {
                     return;
                 }
 
-                PacketType packetType = event.getPacketType();
                 boolean isActionBar = packetType == PacketType.Play.Server.ACTION_BAR;
 
                 // 1.19+의 일반 시스템 채팅 패킷은 overlay=true인 경우에만 액션바로 취급한다.
