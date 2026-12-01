@@ -384,7 +384,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         Double z = data.get(lastDeathZKey, PersistentDataType.DOUBLE);
         Float yaw = data.get(lastDeathYawKey, PersistentDataType.FLOAT);
         Float pitch = data.get(lastDeathPitchKey, PersistentDataType.FLOAT);
-        if (world == null || x == null || y == null || z == null || yaw == null || pitch == null) {
+        if (world == null || x == null || y == null || z == null || yaw == null || pitch == null
+                || !SavedPositionValidator.isFinite(x, y, z, yaw, pitch)) {
             return null;
         }
         return new Location(world, x, y, z, yaw, pitch);
@@ -1098,6 +1099,38 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         return true;
     }
 
+    private boolean hasSavedPositionData(String base) {
+        return getConfig().contains(base + ".world")
+                || getConfig().contains(base + ".x")
+                || getConfig().contains(base + ".y")
+                || getConfig().contains(base + ".z")
+                || getConfig().contains(base + ".yaw")
+                || getConfig().contains(base + ".pitch");
+    }
+
+    private SavedPosition readSavedPosition(String base) {
+        String worldName = getConfig().getString(base + ".world");
+        if (worldName == null || worldName.isBlank()
+                || !getConfig().contains(base + ".x")
+                || !getConfig().contains(base + ".y")
+                || !getConfig().contains(base + ".z")
+                || !getConfig().contains(base + ".yaw")
+                || !getConfig().contains(base + ".pitch")) {
+            return null;
+        }
+
+        double x = getConfig().getDouble(base + ".x");
+        double y = getConfig().getDouble(base + ".y");
+        double z = getConfig().getDouble(base + ".z");
+        float yaw = (float) getConfig().getDouble(base + ".yaw");
+        float pitch = (float) getConfig().getDouble(base + ".pitch");
+        if (!SavedPositionValidator.isFinite(x, y, z, yaw, pitch)) {
+            return null;
+        }
+
+        return new SavedPosition(worldName, x, y, z, yaw, pitch);
+    }
+
     private void loadPendingRevivals() {
         pendingRevivals.clear();
         pendingReturnCompassCounts.clear();
@@ -1135,15 +1168,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 }
                 String base = "game-over.pending-data." + playerId;
                 boolean funded = getConfig().getBoolean(base + ".funded", false);
-                String worldName = getConfig().getString(base + ".world");
-                SavedPosition position = null;
-                if (worldName != null) {
-                    position = new SavedPosition(worldName,
-                            getConfig().getDouble(base + ".x"),
-                            getConfig().getDouble(base + ".y"),
-                            getConfig().getDouble(base + ".z"),
-                            (float) getConfig().getDouble(base + ".yaw"),
-                            (float) getConfig().getDouble(base + ".pitch"));
+                boolean hasPositionData = hasSavedPositionData(base);
+                SavedPosition position = hasPositionData ? readSavedPosition(base) : null;
+                if (hasPositionData && position == null) {
+                    getLogger().warning("불완전하거나 잘못된 부활 위치를 무시합니다: " + playerId);
+                    needsSave = true;
                 }
                 boolean forcedAlive = getConfig().getBoolean(base + ".forced-alive", false);
                 GameMode returnGameMode = null;
