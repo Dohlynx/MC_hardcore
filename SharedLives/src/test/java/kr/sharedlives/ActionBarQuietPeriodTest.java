@@ -116,4 +116,50 @@ class ActionBarQuietPeriodTest {
         assertFalse(quietPeriod.runIfAllowed(playerId, FIVE_SECONDS, () -> {
         }));
     }
+
+    @Test
+    void onePlayersSendDoesNotBlockAnotherPlayersOverlay() throws Exception {
+        ActionBarQuietPeriod quietPeriod = new ActionBarQuietPeriod();
+        // These UUIDs have distinct initial ConcurrentHashMap buckets.
+        UUID sendingPlayer = new UUID(0L, 0L);
+        UUID otherPlayer = new UUID(0L, 1L);
+        CountDownLatch sendStarted = new CountDownLatch(1);
+        CountDownLatch releaseSend = new CountDownLatch(1);
+        CountDownLatch markFinished = new CountDownLatch(1);
+
+        Thread sender = new Thread(() -> quietPeriod.runIfAllowed(sendingPlayer, 0L, () -> {
+            sendStarted.countDown();
+            try {
+                if (!releaseSend.await(2, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Timed out waiting to release the shared send");
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(exception);
+            }
+        }));
+        sender.start();
+        assertTrue(sendStarted.await(1, TimeUnit.SECONDS));
+
+        Thread packetListener = new Thread(() -> {
+            quietPeriod.mark(otherPlayer, 1L, FIVE_SECONDS);
+            markFinished.countDown();
+        });
+        packetListener.start();
+
+        boolean otherPlayerWasNotBlocked;
+        try {
+            otherPlayerWasNotBlocked = markFinished.await(1, TimeUnit.SECONDS);
+        } finally {
+            releaseSend.countDown();
+        }
+
+        sender.join(1_000L);
+        packetListener.join(1_000L);
+        assertTrue(otherPlayerWasNotBlocked);
+        assertFalse(sender.isAlive());
+        assertFalse(packetListener.isAlive());
+        assertFalse(quietPeriod.runIfAllowed(otherPlayer, FIVE_SECONDS - 1L, () -> {
+        }));
+    }
 }
