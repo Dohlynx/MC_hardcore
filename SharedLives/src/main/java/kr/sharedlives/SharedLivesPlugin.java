@@ -68,7 +68,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private NamespacedKey returnCompassItemKey;
     private NamespacedKey lifeCrystalItemKey;
-    private NamespacedKey pendingReturnCompassKey;
     private NamespacedKey lastDeathWorldKey;
     private NamespacedKey lastDeathXKey;
     private NamespacedKey lastDeathYKey;
@@ -152,12 +151,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private final Set<UUID> waitingForRevivalWorld = new HashSet<>();
     // LinkedHashMap preserves death order for FIFO revival allocation.
     private final LinkedHashMap<UUID, RevivalEntry> pendingRevivals = new LinkedHashMap<>();
+    private final Map<UUID, Integer> pendingReturnCompassCounts = new HashMap<>();
 
 
     private void initializeCustomItemKeys() {
         returnCompassItemKey = new NamespacedKey(this, "return_compass_item");
         lifeCrystalItemKey = new NamespacedKey(this, "life_crystal_item");
-        pendingReturnCompassKey = new NamespacedKey(this, "pending_return_compasses");
         lastDeathWorldKey = new NamespacedKey(this, "last_death_world");
         lastDeathXKey = new NamespacedKey(this, "last_death_x");
         lastDeathYKey = new NamespacedKey(this, "last_death_y");
@@ -383,10 +382,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         int preservedCount = Math.max(inventoryCount, dropCount);
         if (preservedCount <= 0) return 0;
 
-        PersistentDataContainer data = player.getPersistentDataContainer();
-        int previous = data.getOrDefault(pendingReturnCompassKey, PersistentDataType.INTEGER, 0);
+        int previous = pendingReturnCompassCounts.getOrDefault(player.getUniqueId(), 0);
         long total = (long) previous + preservedCount;
-        data.set(pendingReturnCompassKey, PersistentDataType.INTEGER, (int) Math.min(Integer.MAX_VALUE, total));
+        pendingReturnCompassCounts.put(player.getUniqueId(),
+                (int) Math.min(Integer.MAX_VALUE, total));
         player.sendMessage(PREFIX + ChatColor.YELLOW + "귀환 나침반 " + preservedCount
                 + "개는 부활 후 반환됩니다.");
         return preservedCount;
@@ -453,8 +452,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void restorePendingReturnCompasses(Player player) {
-        PersistentDataContainer data = player.getPersistentDataContainer();
-        int pending = data.getOrDefault(pendingReturnCompassKey, PersistentDataType.INTEGER, 0);
+        UUID playerId = player.getUniqueId();
+        int pending = pendingReturnCompassCounts.getOrDefault(playerId, 0);
         if (pending <= 0) return;
 
         int remaining = pending;
@@ -468,7 +467,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             remaining -= amount;
         }
 
-        data.remove(pendingReturnCompassKey);
+        pendingReturnCompassCounts.remove(playerId);
         player.sendMessage(PREFIX + ChatColor.GREEN + "귀환 나침반 " + pending + "개를 돌려받았습니다.");
     }
 
@@ -1053,9 +1052,30 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void loadPendingRevivals() {
         pendingRevivals.clear();
+        pendingReturnCompassCounts.clear();
         List<String> order = getConfig().getStringList("game-over.pending-order");
         boolean needsSave = getConfig().contains("game-over.spectators");
         Set<UUID> loadedIds = new HashSet<>();
+
+        var savedReturnCompasses = getConfig().getConfigurationSection("custom-items.pending-return-compasses");
+        if (savedReturnCompasses != null) {
+            for (String rawId : savedReturnCompasses.getKeys(false)) {
+                try {
+                    UUID playerId = UUID.fromString(rawId);
+                    int count = getConfig().getInt(
+                            "custom-items.pending-return-compasses." + rawId, 0
+                    );
+                    if (count > 0) {
+                        pendingReturnCompassCounts.put(playerId, count);
+                    } else {
+                        needsSave = true;
+                    }
+                } catch (IllegalArgumentException exception) {
+                    getLogger().warning("잘못된 귀환 나침반 보존 기록입니다: " + rawId);
+                    needsSave = true;
+                }
+            }
+        }
 
         for (String rawId : order) {
             try {
@@ -1161,6 +1181,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         getConfig().set("game-over.pending-order", order.isEmpty() ? null : order);
         getConfig().set("game-over.spectators", null);
+
+        getConfig().set("custom-items.pending-return-compasses", null);
+        for (Map.Entry<UUID, Integer> pending : pendingReturnCompassCounts.entrySet()) {
+            getConfig().set("custom-items.pending-return-compasses." + pending.getKey(),
+                    pending.getValue());
+        }
         saveConfig();
     }
 
