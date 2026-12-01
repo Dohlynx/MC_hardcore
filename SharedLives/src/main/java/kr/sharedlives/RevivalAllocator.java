@@ -27,6 +27,14 @@ final class RevivalAllocator {
         return forcedAlive && !funded && !forceAllSpectatorsOnGameOver;
     }
 
+    static boolean shouldResumeAtWorldLoad(
+            boolean funded, boolean forcedAlive, boolean forceAllSpectatorsOnGameOver
+    ) {
+        return funded || shouldRestoreForcedSpectator(
+                forcedAlive, funded, forceAllSpectatorsOnGameOver
+        );
+    }
+
     static boolean shouldAnnounceGameOver(int previousLives, int remainingLives) {
         return previousLives > 0 && remainingLives <= 0;
     }

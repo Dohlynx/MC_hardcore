@@ -7,6 +7,7 @@ import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -16,6 +17,8 @@ import org.bukkit.GameMode;
 import org.bukkit.GameRule;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -28,11 +31,19 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.meta.BundleMeta;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -46,14 +57,24 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class SharedLivesPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String PREFIX = ChatColor.GOLD + "[공유 목숨] " + ChatColor.RESET;
+
+    private NamespacedKey returnCompassItemKey;
+    private NamespacedKey lifeCrystalItemKey;
+    private NamespacedKey lastDeathWorldKey;
+    private NamespacedKey lastDeathXKey;
+    private NamespacedKey lastDeathYKey;
+    private NamespacedKey lastDeathZKey;
+    private NamespacedKey lastDeathYawKey;
+    private NamespacedKey lastDeathPitchKey;
+    private List<NamespacedKey> customRecipeKeys = Collections.emptyList();
 
     private static final class SavedPosition {
         private final String worldName;
@@ -119,7 +140,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private volatile long actionBarQuietPeriodNanos;
     private BukkitTask actionBarTask;
     private PacketListenerAbstract actionBarPacketListener;
-    private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
+    private final ActionBarQuietPeriod actionBarQuietPeriod = new ActionBarQuietPeriod();
+    private final Set<UUID> customItemUsePending = new HashSet<>();
     // Bukkit 이벤트와 스케줄러에서만 접근하므로 메인 스레드 전용 Map을 사용한다.
     private final Map<UUID, BukkitTask> deathCountdownTasks = new HashMap<>();
     private final Map<UUID, BukkitTask> preparationTasks = new HashMap<>();
@@ -130,12 +152,364 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private final Set<UUID> waitingForRevivalWorld = new HashSet<>();
     // LinkedHashMap preserves death order for FIFO revival allocation.
     private final LinkedHashMap<UUID, RevivalEntry> pendingRevivals = new LinkedHashMap<>();
+    private final Map<UUID, Integer> pendingReturnCompassCounts = new HashMap<>();
+
+
+    private void initializeCustomItemKeys() {
+        returnCompassItemKey = new NamespacedKey(this, "return_compass_item");
+        lifeCrystalItemKey = new NamespacedKey(this, "life_crystal_item");
+        lastDeathWorldKey = new NamespacedKey(this, "last_death_world");
+        lastDeathXKey = new NamespacedKey(this, "last_death_x");
+        lastDeathYKey = new NamespacedKey(this, "last_death_y");
+        lastDeathZKey = new NamespacedKey(this, "last_death_z");
+        lastDeathYawKey = new NamespacedKey(this, "last_death_yaw");
+        lastDeathPitchKey = new NamespacedKey(this, "last_death_pitch");
+    }
+
+    private void registerCustomRecipes() {
+        customRecipeKeys = List.of(
+                new NamespacedKey(this, "return_compass_pearls_top"),
+                new NamespacedKey(this, "return_compass_pearls_bottom"),
+                new NamespacedKey(this, "return_compass_pearls_left"),
+                new NamespacedKey(this, "return_compass_pearls_right"),
+                new NamespacedKey(this, "life_crystal")
+        );
+
+        for (NamespacedKey key : customRecipeKeys) {
+            Bukkit.removeRecipe(key);
+        }
+
+        for (int i = 0; i < CustomRecipeLayouts.RETURN_COMPASS_PATTERNS.size(); i++) {
+            NamespacedKey key = customRecipeKeys.get(i);
+            ShapedRecipe recipe = new ShapedRecipe(
+                    key, createReturnCompassItem(1)
+            );
+            List<String> pattern = CustomRecipeLayouts.RETURN_COMPASS_PATTERNS.get(i);
+            recipe.shape(pattern.toArray(String[]::new));
+            recipe.setIngredient('P', Material.ENDER_PEARL);
+            recipe.setIngredient('A', Material.AMETHYST_SHARD);
+            recipe.setIngredient('C', Material.COMPASS);
+            Bukkit.addRecipe(recipe);
+        }
+
+        NamespacedKey lifeCrystalRecipeKey = customRecipeKeys.getLast();
+        ShapedRecipe lifeCrystalRecipe = new ShapedRecipe(
+                lifeCrystalRecipeKey, createLifeCrystalItem(1)
+        );
+        lifeCrystalRecipe.shape(CustomRecipeLayouts.LIFE_CRYSTAL_PATTERN.toArray(String[]::new));
+        lifeCrystalRecipe.setIngredient('D', Material.DIAMOND);
+        lifeCrystalRecipe.setIngredient('G', Material.GOLDEN_APPLE);
+        Bukkit.addRecipe(lifeCrystalRecipe);
+    }
+
+    private void removeCustomRecipes() {
+        for (NamespacedKey key : customRecipeKeys) {
+            Bukkit.removeRecipe(key);
+        }
+    }
+
+    private void discoverCustomRecipes(Player player) {
+        // 귀환 나침반은 같은 결과물을 내는 네 가지 배치가 있으므로 레시피 북에는 대표 배치만 표시한다.
+        // 나머지 세 배치도 서버에 등록되어 있어 제작대에서 그대로 사용할 수 있다.
+        player.discoverRecipe(customRecipeKeys.getFirst());
+        player.discoverRecipe(customRecipeKeys.getLast());
+    }
+
+    private ItemStack createReturnCompassItem(int amount) {
+        ItemStack item = new ItemStack(Material.RECOVERY_COMPASS, amount);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.AQUA + "귀환 나침반");
+        meta.setLore(List.of(ChatColor.GRAY + "마지막 사망 위치로 귀환합니다."));
+        meta.getPersistentDataContainer().set(returnCompassItemKey, PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack createLifeCrystalItem(int amount) {
+        ItemStack item = new ItemStack(Material.GOLDEN_APPLE, amount);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.LIGHT_PURPLE + "생명의 결정");
+        meta.setLore(List.of(ChatColor.GRAY + "사용하면 공유 목숨이 1개 추가됩니다."));
+        meta.getPersistentDataContainer().set(lifeCrystalItemKey, PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private boolean isReturnCompassItem(ItemStack item) {
+        if (item == null || item.getType() != Material.RECOVERY_COMPASS || !item.hasItemMeta()) {
+            return false;
+        }
+        Byte marker = item.getItemMeta().getPersistentDataContainer()
+                .get(returnCompassItemKey, PersistentDataType.BYTE);
+        return marker != null && marker == (byte) 1;
+    }
+
+    private boolean isLifeCrystalItem(ItemStack item) {
+        if (item == null || item.getType() != Material.GOLDEN_APPLE || !item.hasItemMeta()) {
+            return false;
+        }
+        Byte marker = item.getItemMeta().getPersistentDataContainer()
+                .get(lifeCrystalItemKey, PersistentDataType.BYTE);
+        return marker != null && marker == (byte) 1;
+    }
+
+    private ItemStack getItemInHand(Player player, EquipmentSlot hand) {
+        return hand == EquipmentSlot.OFF_HAND
+                ? player.getInventory().getItemInOffHand()
+                : player.getInventory().getItemInMainHand();
+    }
+
+    private void consumeOneFromHand(Player player, EquipmentSlot hand) {
+        ItemStack held = getItemInHand(player, hand);
+        if (held == null || held.getType().isAir()) return;
+
+        if (held.getAmount() <= 1) {
+            if (hand == EquipmentSlot.OFF_HAND) {
+                player.getInventory().setItemInOffHand(null);
+            } else {
+                player.getInventory().setItemInMainHand(null);
+            }
+            return;
+        }
+
+        held.setAmount(held.getAmount() - 1);
+        if (hand == EquipmentSlot.OFF_HAND) {
+            player.getInventory().setItemInOffHand(held);
+        } else {
+            player.getInventory().setItemInMainHand(held);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCustomItemUse(PlayerInteractEvent event) {
+        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR
+                && event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        EquipmentSlot hand = event.getHand();
+        if (hand == null) return;
+
+        Player player = event.getPlayer();
+        ItemStack held = getItemInHand(player, hand);
+        boolean returnCompass = isReturnCompassItem(held);
+        boolean lifeCrystal = isLifeCrystalItem(held);
+        if (!returnCompass && !lifeCrystal) return;
+
+        event.setCancelled(true);
+
+        UUID playerId = player.getUniqueId();
+        // PlayerInteractEvent는 메인 손과 보조 손으로 각각 발생할 수 있다.
+        // 첫 번째 커스텀 아이템 사용을 해당 틱에 표시해 두 번째 손의 중복 사용을 막는다.
+        if (!customItemUsePending.add(playerId)) {
+            return;
+        }
+        Bukkit.getScheduler().runTaskLater(this,
+                () -> customItemUsePending.remove(playerId), 1L);
+
+        if (returnCompass) {
+            useReturnCompass(player, hand);
+        } else {
+            useLifeCrystal(player, hand);
+        }
+    }
+
+    private void useReturnCompass(Player player, EquipmentSlot hand) {
+        UUID playerId = player.getUniqueId();
+        if (pendingRevivals.containsKey(playerId)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "부활 절차가 끝난 뒤 사용할 수 있습니다.");
+            return;
+        }
+
+        Location destination = getLastDeathLocation(player);
+        if (destination == null) {
+            player.sendMessage(PREFIX + ChatColor.RED
+                    + "마지막 사망 위치가 없거나 해당 월드가 로드되지 않았습니다.");
+            return;
+        }
+
+        if (!player.teleport(destination)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "마지막 사망 위치로 이동하지 못했습니다. 아이템은 소모되지 않았습니다.");
+            return;
+        }
+
+        consumeOneFromHand(player, hand);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "마지막 사망 위치로 이동했습니다.");
+    }
+
+    private void useLifeCrystal(Player player, EquipmentSlot hand) {
+        if (remainingLives == Integer.MAX_VALUE) {
+            player.sendMessage(PREFIX + ChatColor.RED + "공유 목숨이 최대 수에 도달해 사용할 수 없습니다.");
+            return;
+        }
+
+        int previousLives = remainingLives;
+        int funded = setLives(previousLives + 1);
+        String detail = funded > 0
+                ? " 부활 대기자 " + funded + "명에게 부활권을 배정했습니다. 남은 공유 목숨: "
+                        + remainingLives + "개."
+                : " (" + previousLives + " → " + remainingLives + ")";
+        Bukkit.broadcastMessage(PREFIX + ChatColor.GREEN + "생명의 결정이 사용되어 공유 목숨 1개가 추가됐습니다."
+                + detail);
+        consumeOneFromHand(player, hand);
+    }
+
+    private void saveLastDeathLocation(Player player) {
+        Location location = player.getLocation();
+        if (location.getWorld() == null) return;
+
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        data.set(lastDeathWorldKey, PersistentDataType.STRING, location.getWorld().getUID().toString());
+        data.set(lastDeathXKey, PersistentDataType.DOUBLE, location.getX());
+        data.set(lastDeathYKey, PersistentDataType.DOUBLE, location.getY());
+        data.set(lastDeathZKey, PersistentDataType.DOUBLE, location.getZ());
+        data.set(lastDeathYawKey, PersistentDataType.FLOAT, location.getYaw());
+        data.set(lastDeathPitchKey, PersistentDataType.FLOAT, location.getPitch());
+    }
+
+    private Location getLastDeathLocation(Player player) {
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        String rawWorldId = data.get(lastDeathWorldKey, PersistentDataType.STRING);
+        if (rawWorldId == null) return null;
+
+        UUID worldId;
+        try {
+            worldId = UUID.fromString(rawWorldId);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+
+        World world = Bukkit.getWorld(worldId);
+        Double x = data.get(lastDeathXKey, PersistentDataType.DOUBLE);
+        Double y = data.get(lastDeathYKey, PersistentDataType.DOUBLE);
+        Double z = data.get(lastDeathZKey, PersistentDataType.DOUBLE);
+        Float yaw = data.get(lastDeathYawKey, PersistentDataType.FLOAT);
+        Float pitch = data.get(lastDeathPitchKey, PersistentDataType.FLOAT);
+        if (world == null || x == null || y == null || z == null || yaw == null || pitch == null) {
+            return null;
+        }
+        return new Location(world, x, y, z, yaw, pitch);
+    }
+
+    private int preserveReturnCompasses(PlayerDeathEvent event) {
+        Player player = event.getEntity();
+        int inventoryCount = removeReturnCompassesFromInventory(player);
+        int dropCount = removeReturnCompassesFromDrops(event.getDrops());
+        int preservedCount = Math.max(inventoryCount, dropCount);
+        if (preservedCount <= 0) return 0;
+
+        int previous = pendingReturnCompassCounts.getOrDefault(player.getUniqueId(), 0);
+        long total = (long) previous + preservedCount;
+        pendingReturnCompassCounts.put(player.getUniqueId(),
+                (int) Math.min(Integer.MAX_VALUE, total));
+        player.sendMessage(PREFIX + ChatColor.YELLOW + "귀환 나침반 " + preservedCount
+                + "개는 부활 후 반환됩니다.");
+        return preservedCount;
+    }
+
+    private int removeReturnCompassesFromInventory(Player player) {
+        var inventory = player.getInventory();
+        ItemStack[] contents = inventory.getContents();
+        int removed = 0;
+
+        for (int slot = 0; slot < contents.length; slot++) {
+            ItemStack item = contents[slot];
+            if (isReturnCompassItem(item)) {
+                removed += item.getAmount();
+                inventory.setItem(slot, null);
+                continue;
+            }
+
+            int nestedRemoved = removeReturnCompassesFromBundle(item);
+            if (nestedRemoved > 0) {
+                inventory.setItem(slot, item);
+                removed += nestedRemoved;
+            }
+        }
+
+        // PlayerInventory#getContents에는 보조 손(40번) 슬롯도 포함된다.
+        // 별도로 다시 검사하면 보조 손의 나침반을 중복 집계하므로 한 번만 순회한다.
+        return removed;
+    }
+
+    private int removeReturnCompassesFromDrops(List<ItemStack> drops) {
+        int removed = 0;
+        Iterator<ItemStack> iterator = drops.iterator();
+        while (iterator.hasNext()) {
+            ItemStack item = iterator.next();
+            if (isReturnCompassItem(item)) {
+                removed += item.getAmount();
+                iterator.remove();
+                continue;
+            }
+            removed += removeReturnCompassesFromBundle(item);
+        }
+        return removed;
+    }
+
+    private int removeReturnCompassesFromBundle(ItemStack container) {
+        if (container == null || container.getType().isAir() || !container.hasItemMeta()) return 0;
+        ItemMeta meta = container.getItemMeta();
+        if (!(meta instanceof BundleMeta bundleMeta) || !bundleMeta.hasItems()) return 0;
+
+        List<ItemStack> retained = new ArrayList<>();
+        int removed = 0;
+        for (ItemStack nested : bundleMeta.getItems()) {
+            if (isReturnCompassItem(nested)) {
+                removed += nested.getAmount();
+                continue;
+            }
+            removed += removeReturnCompassesFromBundle(nested);
+            retained.add(nested);
+        }
+
+        if (removed > 0) {
+            bundleMeta.setItems(retained);
+            container.setItemMeta(bundleMeta);
+        }
+        return removed;
+    }
+
+    private void restorePendingReturnCompasses(Player player) {
+        UUID playerId = player.getUniqueId();
+        int pending = pendingReturnCompassCounts.getOrDefault(playerId, 0);
+        if (pending <= 0) return;
+
+        int remaining = pending;
+        int maxStackSize = Material.RECOVERY_COMPASS.getMaxStackSize();
+        while (remaining > 0) {
+            int amount = Math.min(maxStackSize, remaining);
+            ItemStack item = createReturnCompassItem(amount);
+            for (ItemStack leftover : player.getInventory().addItem(item).values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+            }
+            remaining -= amount;
+        }
+
+        pendingReturnCompassCounts.remove(playerId);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "귀환 나침반 " + pending + "개를 돌려받았습니다.");
+    }
+
+    private void sendLastDeathLocation(Player player) {
+        Location location = getLastDeathLocation(player);
+        if (location == null || location.getWorld() == null) return;
+
+        player.sendMessage(PREFIX + ChatColor.GRAY + "마지막 사망 위치: "
+                + ChatColor.WHITE + location.getWorld().getName()
+                + " X: " + location.getBlockX()
+                + " Y: " + location.getBlockY()
+                + " Z: " + location.getBlockZ());
+    }
 
     @Override
     public void onEnable() {
         cancelAllPreparationTasks();
         completingRevivals.clear();
         saveDefaultConfig();
+        initializeCustomItemKeys();
+        registerCustomRecipes();
+        for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+            discoverCustomRecipes(onlinePlayer);
+        }
         loadSettings();
         getServer().getPluginManager().registerEvents(this, this);
 
@@ -164,7 +538,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             actionBarTask = null;
         }
         unregisterActionBarPacketListener();
-        actionBarQuietUntilNanos.clear();
+        actionBarQuietPeriod.clear();
+        customItemUsePending.clear();
+        removeCustomRecipes();
         restoreImmediateRespawnRules();
     }
 
@@ -215,6 +591,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         long quietPeriodTicks = Math.max(0L,
                 Math.min(1_728_000L, getConfig().getLong("display.action-bar.quiet-period-ticks", 100L)));
         actionBarQuietPeriodNanos = TimeUnit.MILLISECONDS.toNanos(quietPeriodTicks * 50L);
+        actionBarQuietPeriod.clear();
 
         String defaultActionBarFormat = "&e공유 목숨: &c%lives%";
         String actionBarFormatFromConfig = getConfig().getString("display.action-bar.format",
@@ -287,17 +664,26 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         World world = event.getWorld();
         syncImmediateRespawnRule(world);
 
-        // 저장된 부활 위치의 월드가 다시 로드되면 대기 중인 온라인 플레이어의 부활을 재개한다.
+        // 저장된 위치의 월드가 다시 로드되면 부활 또는 강제 관전 해제를 재개한다.
         for (UUID playerId : new ArrayList<>(waitingForRevivalWorld)) {
             RevivalEntry entry = pendingRevivals.get(playerId);
-            if (entry == null || !entry.funded || entry.position == null
-                    || !entry.position.worldName.equals(world.getName())) {
+            if (entry == null || entry.position == null
+                    || !entry.position.worldName.equals(world.getName())
+                    || !RevivalAllocator.shouldResumeAtWorldLoad(
+                            entry.funded, entry.forcedAlive, forceAllSpectatorsOnGameOver)) {
                 continue;
             }
+
             Player player = Bukkit.getPlayer(playerId);
-            if (player != null && player.isOnline()) {
-                waitingForRevivalWorld.remove(playerId);
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+
+            waitingForRevivalWorld.remove(playerId);
+            if (entry.funded) {
                 Bukkit.getScheduler().runTask(this, () -> finishRevival(player, 0));
+            } else {
+                restoreForcedSpectator(player);
             }
         }
     }
@@ -337,17 +723,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     return;
                 }
 
-                boolean isActionBar = event.getPacketType() == PacketType.Play.Server.ACTION_BAR;
-
-                // Minecraft 1.19+에서는 액션바가 SYSTEM_CHAT_MESSAGE의 overlay=true로도 전송된다.
-                // 일반 채팅(overlay=false)은 무시한다.
-                if (!isActionBar && event.getPacketType() == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
-                    WrapperPlayServerSystemChatMessage systemChat =
-                            new WrapperPlayServerSystemChatMessage(event);
-                    isActionBar = systemChat.isOverlay();
-                }
-
-                if (!isActionBar) {
+                var packetType = event.getPacketType();
+                if (packetType != PacketType.Play.Server.ACTION_BAR
+                        && packetType != PacketType.Play.Server.SYSTEM_CHAT_MESSAGE
+                        && packetType != PacketType.Play.Server.SET_PASSENGERS) {
                     return;
                 }
 
@@ -356,10 +735,37 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     return;
                 }
 
-                // 원본 액션바 패킷은 취소하거나 수정하지 않는다.
-                // 두 전송 방식을 모두 감지하고 마지막 원본 메시지 시점부터 대기 시간을 다시 시작한다.
-                long quietUntil = System.nanoTime() + actionBarQuietPeriodNanos;
-                actionBarQuietUntilNanos.put(player.getUniqueId(), quietUntil);
+                boolean isActionBar = packetType == PacketType.Play.Server.ACTION_BAR;
+
+                // 1.19+의 일반 시스템 채팅 패킷은 overlay=true인 경우에만 액션바로 취급한다.
+                if (!isActionBar && packetType == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
+                    WrapperPlayServerSystemChatMessage systemChat =
+                            new WrapperPlayServerSystemChatMessage(event);
+                    isActionBar = systemChat.isOverlay();
+                }
+
+                // 탑승 안내("Shift를 눌러 내리기")는 별도 액션바 패킷이 아니다.
+                // 클라이언트가 SET_PASSENGERS 패킷을 받은 뒤 직접 HUD 안내를 표시하므로,
+                // 현재 플레이어가 승객 목록에 포함된 패킷도 액션바 표시 이벤트로 취급한다.
+                if (!isActionBar && packetType == PacketType.Play.Server.SET_PASSENGERS) {
+                    WrapperPlayServerSetPassengers passengers =
+                            new WrapperPlayServerSetPassengers(event);
+                    int playerEntityId = player.getEntityId();
+                    for (int passengerId : passengers.getPassengers()) {
+                        if (passengerId == playerEntityId) {
+                            isActionBar = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!isActionBar) {
+                    return;
+                }
+
+                // 원본 패킷은 변경하지 않는다. 대기 시간 기록은 공유 액션바 전송과 같은 잠금으로 보호한다.
+                actionBarQuietPeriod.mark(player.getUniqueId(),
+                        System.nanoTime(), actionBarQuietPeriodNanos);
             }
         };
 
@@ -372,7 +778,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             PacketEvents.getAPI().getEventManager().unregisterListener(actionBarPacketListener);
         }
         actionBarPacketListener = null;
-        actionBarQuietUntilNanos.clear();
+        actionBarQuietPeriod.clear();
     }
 
     private void updateActionBar() {
@@ -389,8 +795,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             cachedActionBarMessage = message;
         }
 
-        long now = System.nanoTime();
         Component actionBarComponent = cachedActionBarComponent;
+        long nowNanos = System.nanoTime();
 
         for (Player player : onlinePlayers) {
             if (player.isDead()) {
@@ -398,18 +804,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
 
             UUID playerId = player.getUniqueId();
-            Long quietUntil = actionBarQuietUntilNanos.get(playerId);
-            if (quietUntil != null) {
-                if (now < quietUntil) {
-                    continue;
-                }
-                actionBarQuietUntilNanos.remove(playerId, quietUntil);
-            }
 
-            // 자체 액션바는 PacketEvents 리스너를 우회해 보내므로
-            // 자기 자신을 원본 메시지로 감지해 대기 시간이 계속 초기화되지 않는다.
-            PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
-                    player, new WrapperPlayServerActionBar(actionBarComponent)
+            // quiet 확인과 패킷 전송을 하나의 잠금으로 처리한다.
+            // PacketEvents 수신 스레드가 새 대기 시간을 기록하는 순간에 공유 액션바가 끼어드는 경쟁 조건을 막는다.
+            actionBarQuietPeriod.runIfAllowed(playerId, nowNanos, () ->
+                    PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
+                            player, new WrapperPlayServerActionBar(actionBarComponent)
+                    )
             );
         }
     }
@@ -500,10 +901,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         };
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
         UUID playerId = player.getUniqueId();
+        saveLastDeathLocation(player);
+        preserveReturnCompasses(event);
         RevivalEntry existingEntry = pendingRevivals.get(playerId);
         boolean previouslyFunded = existingEntry != null && existingEntry.forcedAlive && existingEntry.funded;
         if (existingEntry != null && existingEntry.forcedAlive) {
@@ -534,7 +937,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
-        actionBarQuietUntilNanos.remove(playerId);
+        actionBarQuietPeriod.remove(playerId);
+        customItemUsePending.remove(playerId);
         waitingForRevivalWorld.remove(playerId);
         cancelDeathCountdown(playerId);
         BukkitTask preparationTask = preparationTasks.remove(playerId);
@@ -656,11 +1060,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         if (player.isDead()) {
             // 관전 전환 대상자가 실제 사망했다면, 일반 사망 처리에서 대기열 상태를 갱신하도록 둔다.
+            waitingForRevivalWorld.remove(playerId);
             return false;
         }
 
         Location originalLocation = entry.position == null ? null : entry.position.resolve();
         if (entry.position != null && originalLocation == null) {
+            waitingForRevivalWorld.add(playerId);
             getLogger().warning("플레이어 " + player.getName()
                     + "의 복귀 월드가 아직 불러와지지 않아 관전 해제를 보류합니다: "
                     + entry.position.worldName);
@@ -686,6 +1092,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return false;
         }
 
+        waitingForRevivalWorld.remove(playerId);
         pendingRevivals.remove(playerId);
         if (persist) savePendingRevivals();
         return true;
@@ -693,9 +1100,30 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     private void loadPendingRevivals() {
         pendingRevivals.clear();
+        pendingReturnCompassCounts.clear();
         List<String> order = getConfig().getStringList("game-over.pending-order");
         boolean needsSave = getConfig().contains("game-over.spectators");
         Set<UUID> loadedIds = new HashSet<>();
+
+        var savedReturnCompasses = getConfig().getConfigurationSection("custom-items.pending-return-compasses");
+        if (savedReturnCompasses != null) {
+            for (String rawId : savedReturnCompasses.getKeys(false)) {
+                try {
+                    UUID playerId = UUID.fromString(rawId);
+                    int count = getConfig().getInt(
+                            "custom-items.pending-return-compasses." + rawId, 0
+                    );
+                    if (count > 0) {
+                        pendingReturnCompassCounts.put(playerId, count);
+                    } else {
+                        needsSave = true;
+                    }
+                } catch (IllegalArgumentException exception) {
+                    getLogger().warning("잘못된 귀환 나침반 보존 기록입니다: " + rawId);
+                    needsSave = true;
+                }
+            }
+        }
 
         for (String rawId : order) {
             try {
@@ -801,6 +1229,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         getConfig().set("game-over.pending-order", order.isEmpty() ? null : order);
         getConfig().set("game-over.spectators", null);
+
+        getConfig().set("custom-items.pending-return-compasses", null);
+        for (Map.Entry<UUID, Integer> pending : pendingReturnCompassCounts.entrySet()) {
+            getConfig().set("custom-items.pending-return-compasses." + pending.getKey(),
+                    pending.getValue());
+        }
         saveConfig();
     }
 
@@ -1013,6 +1447,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return;
         }
 
+        restorePendingReturnCompasses(player);
+        if (!entry.forcedAlive) {
+            sendLastDeathLocation(player);
+        }
+
         pendingRevivals.remove(playerId);
         savePendingRevivals();
     }
@@ -1069,6 +1508,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        discoverCustomRecipes(player);
         UUID playerId = player.getUniqueId();
 
         if (isGameOver() && forceAllSpectatorsOnGameOver && !pendingRevivals.containsKey(playerId)) {
