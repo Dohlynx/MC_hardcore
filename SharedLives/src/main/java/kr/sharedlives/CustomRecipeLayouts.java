@@ -19,7 +19,7 @@ public final class CustomRecipeLayouts {
 
     public static final List<String> LIFE_CRYSTAL_PATTERN = List.of(
             "DDD",
-            "DGD",
+            "DND",
             "DDD"
     );
 
