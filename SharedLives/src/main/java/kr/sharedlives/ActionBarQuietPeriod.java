@@ -20,7 +20,13 @@ final class ActionBarQuietPeriod {
             deadlines.remove(playerId);
             return;
         }
-        deadlines.put(playerId, nowNanos + quietPeriodNanos);
+        long newDeadline = nowNanos + quietPeriodNanos;
+        Long previousDeadline = deadlines.get(playerId);
+        // Packet callbacks are serialized per connection in normal operation, but keep the
+        // later deadline as a safeguard against callbacks arriving out of order.
+        if (previousDeadline == null || newDeadline - previousDeadline > 0L) {
+            deadlines.put(playerId, newDeadline);
+        }
     }
 
     synchronized boolean runIfAllowed(UUID playerId, long nowNanos, Runnable action) {
