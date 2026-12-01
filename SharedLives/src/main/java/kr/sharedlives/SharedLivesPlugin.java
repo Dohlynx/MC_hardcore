@@ -7,6 +7,7 @@ import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -59,7 +60,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -140,7 +140,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private volatile long actionBarQuietPeriodNanos;
     private BukkitTask actionBarTask;
     private PacketListenerAbstract actionBarPacketListener;
-    private final Map<UUID, Long> actionBarQuietUntilNanos = new ConcurrentHashMap<>();
+    private final ActionBarQuietPeriod actionBarQuietPeriod = new ActionBarQuietPeriod();
+    private final Set<UUID> customItemUsePending = new HashSet<>();
     // Bukkit 이벤트와 스케줄러에서만 접근하므로 메인 스레드 전용 Map을 사용한다.
     private final Map<UUID, BukkitTask> deathCountdownTasks = new HashMap<>();
     private final Map<UUID, BukkitTask> preparationTasks = new HashMap<>();
@@ -288,19 +289,25 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         if (hand == null) return;
 
         Player player = event.getPlayer();
-        // 양손에 각각 커스텀 아이템을 들고 있어도 한 번의 우클릭으로 양쪽이 모두 사용되지 않게 한다.
-        if (hand == EquipmentSlot.OFF_HAND
-                && (isReturnCompassItem(player.getInventory().getItemInMainHand())
-                || isLifeCrystalItem(player.getInventory().getItemInMainHand()))) {
+        ItemStack held = getItemInHand(player, hand);
+        boolean returnCompass = isReturnCompassItem(held);
+        boolean lifeCrystal = isLifeCrystalItem(held);
+        if (!returnCompass && !lifeCrystal) return;
+
+        event.setCancelled(true);
+
+        UUID playerId = player.getUniqueId();
+        // PlayerInteractEvent는 메인 손과 보조 손으로 각각 발생할 수 있다.
+        // 첫 번째 커스텀 아이템 사용을 해당 틱에 표시해 두 번째 손의 중복 사용을 막는다.
+        if (!customItemUsePending.add(playerId)) {
             return;
         }
+        Bukkit.getScheduler().runTaskLater(this,
+                () -> customItemUsePending.remove(playerId), 1L);
 
-        ItemStack held = getItemInHand(player, hand);
-        if (isReturnCompassItem(held)) {
-            event.setCancelled(true);
+        if (returnCompass) {
             useReturnCompass(player, hand);
-        } else if (isLifeCrystalItem(held)) {
-            event.setCancelled(true);
+        } else {
             useLifeCrystal(player, hand);
         }
     }
@@ -417,6 +424,19 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 removed += nestedRemoved;
             }
         }
+
+        // PlayerInventory#getContents의 슬롯 구성에 의존하지 않도록 보조 손도 별도로 확인한다.
+        ItemStack offHand = inventory.getItemInOffHand();
+        if (isReturnCompassItem(offHand)) {
+            removed += offHand.getAmount();
+            inventory.setItemInOffHand(null);
+        } else {
+            int nestedRemoved = removeReturnCompassesFromBundle(offHand);
+            if (nestedRemoved > 0) {
+                inventory.setItemInOffHand(offHand);
+                removed += nestedRemoved;
+            }
+        }
         return removed;
     }
 
@@ -527,7 +547,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             actionBarTask = null;
         }
         unregisterActionBarPacketListener();
-        actionBarQuietUntilNanos.clear();
+        actionBarQuietPeriod.clear();
+        customItemUsePending.clear();
         removeCustomRecipes();
         restoreImmediateRespawnRules();
     }
@@ -701,29 +722,43 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     return;
                 }
 
-                boolean isActionBar = event.getPacketType() == PacketType.Play.Server.ACTION_BAR;
+                Object packetPlayer = event.getPlayer();
+                if (!(packetPlayer instanceof Player player)) {
+                    return;
+                }
 
-                // Minecraft 1.19+에서는 액션바가 SYSTEM_CHAT_MESSAGE의 overlay=true로도 전송된다.
-                // 일반 채팅(overlay=false)은 무시한다.
-                if (!isActionBar && event.getPacketType() == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
+                PacketType packetType = event.getPacketType();
+                boolean isActionBar = packetType == PacketType.Play.Server.ACTION_BAR;
+
+                // 1.19+의 일반 시스템 채팅 패킷은 overlay=true인 경우에만 액션바로 취급한다.
+                if (!isActionBar && packetType == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
                     WrapperPlayServerSystemChatMessage systemChat =
                             new WrapperPlayServerSystemChatMessage(event);
                     isActionBar = systemChat.isOverlay();
+                }
+
+                // 탑승 안내("Shift를 눌러 내리기")는 별도 액션바 패킷이 아니다.
+                // 클라이언트가 SET_PASSENGERS 패킷을 받은 뒤 직접 HUD 안내를 표시하므로,
+                // 현재 플레이어가 승객 목록에 포함된 패킷도 액션바 표시 이벤트로 취급한다.
+                if (!isActionBar && packetType == PacketType.Play.Server.SET_PASSENGERS) {
+                    WrapperPlayServerSetPassengers passengers =
+                            new WrapperPlayServerSetPassengers(event);
+                    int playerEntityId = player.getEntityId();
+                    for (int passengerId : passengers.getPassengers()) {
+                        if (passengerId == playerEntityId) {
+                            isActionBar = true;
+                            break;
+                        }
+                    }
                 }
 
                 if (!isActionBar) {
                     return;
                 }
 
-                Object packetPlayer = event.getPlayer();
-                if (!(packetPlayer instanceof Player player)) {
-                    return;
-                }
-
-                // 원본 액션바 패킷은 취소하거나 수정하지 않는다.
-                // 두 전송 방식을 모두 감지하고 마지막 원본 메시지 시점부터 대기 시간을 다시 시작한다.
-                long quietUntil = System.nanoTime() + actionBarQuietPeriodNanos;
-                actionBarQuietUntilNanos.put(player.getUniqueId(), quietUntil);
+                // 원본 패킷은 변경하지 않는다. 대기 시간 기록은 공유 액션바 전송과 같은 잠금으로 보호한다.
+                actionBarQuietPeriod.mark(player.getUniqueId(),
+                        System.nanoTime(), actionBarQuietPeriodNanos);
             }
         };
 
@@ -736,7 +771,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             PacketEvents.getAPI().getEventManager().unregisterListener(actionBarPacketListener);
         }
         actionBarPacketListener = null;
-        actionBarQuietUntilNanos.clear();
+        actionBarQuietPeriod.clear();
     }
 
     private void updateActionBar() {
@@ -762,18 +797,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
 
             UUID playerId = player.getUniqueId();
-            Long quietUntil = actionBarQuietUntilNanos.get(playerId);
-            if (quietUntil != null) {
-                if (now < quietUntil) {
-                    continue;
-                }
-                actionBarQuietUntilNanos.remove(playerId, quietUntil);
-            }
 
-            // 자체 액션바는 PacketEvents 리스너를 우회해 보내므로
-            // 자기 자신을 원본 메시지로 감지해 대기 시간이 계속 초기화되지 않는다.
-            PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
-                    player, new WrapperPlayServerActionBar(actionBarComponent)
+            // quiet 확인과 패킷 전송을 하나의 잠금으로 처리한다.
+            // PacketEvents 수신 스레드가 새 대기 시간을 기록하는 순간에 공유 액션바가 끼어드는 경쟁 조건을 막는다.
+            actionBarQuietPeriod.runIfAllowed(playerId, System.nanoTime(), () ->
+                    PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
+                            player, new WrapperPlayServerActionBar(actionBarComponent)
+                    )
             );
         }
     }
@@ -900,7 +930,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
-        actionBarQuietUntilNanos.remove(playerId);
+        actionBarQuietPeriod.remove(playerId);
+        customItemUsePending.remove(playerId);
         waitingForRevivalWorld.remove(playerId);
         cancelDeathCountdown(playerId);
         BukkitTask preparationTask = preparationTasks.remove(playerId);
