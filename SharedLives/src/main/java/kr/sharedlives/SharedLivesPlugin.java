@@ -1109,26 +1109,26 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private SavedPosition readSavedPosition(String base) {
-        String worldName = getConfig().getString(base + ".world");
-        if (worldName == null || worldName.isBlank()
-                || !getConfig().contains(base + ".x")
-                || !getConfig().contains(base + ".y")
-                || !getConfig().contains(base + ".z")
-                || !getConfig().contains(base + ".yaw")
-                || !getConfig().contains(base + ".pitch")) {
+        Object rawWorldName = getConfig().get(base + ".world");
+        Object rawX = getConfig().get(base + ".x");
+        Object rawY = getConfig().get(base + ".y");
+        Object rawZ = getConfig().get(base + ".z");
+        Object rawYaw = getConfig().get(base + ".yaw");
+        Object rawPitch = getConfig().get(base + ".pitch");
+
+        if (!(rawWorldName instanceof String worldName) || worldName.isBlank()
+                || !SavedPositionValidator.isValid(rawX, rawY, rawZ, rawYaw, rawPitch)) {
             return null;
         }
 
-        double x = getConfig().getDouble(base + ".x");
-        double y = getConfig().getDouble(base + ".y");
-        double z = getConfig().getDouble(base + ".z");
-        float yaw = (float) getConfig().getDouble(base + ".yaw");
-        float pitch = (float) getConfig().getDouble(base + ".pitch");
-        if (!SavedPositionValidator.isFinite(x, y, z, yaw, pitch)) {
-            return null;
-        }
-
-        return new SavedPosition(worldName, x, y, z, yaw, pitch);
+        Number x = (Number) rawX;
+        Number y = (Number) rawY;
+        Number z = (Number) rawZ;
+        Number yaw = (Number) rawYaw;
+        Number pitch = (Number) rawPitch;
+        return new SavedPosition(worldName,
+                x.doubleValue(), y.doubleValue(), z.doubleValue(),
+                yaw.floatValue(), pitch.floatValue());
     }
 
     private void loadPendingRevivals() {
