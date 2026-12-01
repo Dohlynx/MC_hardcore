@@ -45,6 +45,20 @@ class ActionBarQuietPeriodTest {
     }
 
     @Test
+    void outOfOrderOlderPacketCannotShortenTheLatestQuietWindow() {
+        ActionBarQuietPeriod quietPeriod = new ActionBarQuietPeriod();
+        UUID playerId = UUID.randomUUID();
+
+        quietPeriod.mark(playerId, TimeUnit.SECONDS.toNanos(10), FIVE_SECONDS);
+        quietPeriod.mark(playerId, 0L, FIVE_SECONDS);
+
+        assertFalse(quietPeriod.runIfAllowed(playerId, TimeUnit.SECONDS.toNanos(14), () -> {
+        }));
+        assertTrue(quietPeriod.runIfAllowed(playerId, TimeUnit.SECONDS.toNanos(15), () -> {
+        }));
+    }
+
+    @Test
     void zeroDurationAndRemovalAllowImmediateSending() {
         ActionBarQuietPeriod quietPeriod = new ActionBarQuietPeriod();
         UUID playerId = UUID.randomUUID();
