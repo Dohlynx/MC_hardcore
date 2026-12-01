@@ -1,16 +1,23 @@
 name: Build SharedLives
+
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master, fix/sharedlives-join-gameover-1.1.7, fix/sharedlives-add-message-format-1.1.8, feature/sharedlives-custom-items-1.2.0 ]
+    branches: [ main ]
     paths:
       - 'SharedLives/**'
+      - 'README.md'
       - '.github/workflows/build-sharedlives.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'SharedLives/**'
+      - 'README.md'
       - '.github/workflows/build-sharedlives.yml'
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,5 +34,5 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v7
         with:
-          name: SharedLives-1.2.0
-          path: SharedLives/target/SharedLives-1.2.0.jar
+          name: SharedLives-1.2.1
+          path: SharedLives/target/SharedLives-1.2.1.jar
