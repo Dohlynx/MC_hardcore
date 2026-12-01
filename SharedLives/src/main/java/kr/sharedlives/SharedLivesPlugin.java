@@ -220,6 +220,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatColor.AQUA + "귀환 나침반");
         meta.setLore(List.of(ChatColor.GRAY + "마지막 사망 위치로 귀환합니다."));
+        // 제작자 UUID는 저장하지 않는다. 아이템을 전달받은 플레이어도 자신의 사망 위치를 기준으로 사용할 수 있다.
         meta.getPersistentDataContainer().set(returnCompassItemKey, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
         return item;
@@ -235,22 +236,22 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         return item;
     }
 
+    private boolean hasCustomItemMarker(ItemStack item, Material expectedType, NamespacedKey markerKey) {
+        if (item == null || item.getType() != expectedType) return false;
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return false;
+
+        Byte marker = meta.getPersistentDataContainer().get(markerKey, PersistentDataType.BYTE);
+        return CustomItemMarker.isMarked(marker);
+    }
+
     private boolean isReturnCompassItem(ItemStack item) {
-        if (item == null || item.getType() != Material.RECOVERY_COMPASS || !item.hasItemMeta()) {
-            return false;
-        }
-        Byte marker = item.getItemMeta().getPersistentDataContainer()
-                .get(returnCompassItemKey, PersistentDataType.BYTE);
-        return marker != null && marker == (byte) 1;
+        return hasCustomItemMarker(item, Material.RECOVERY_COMPASS, returnCompassItemKey);
     }
 
     private boolean isLifeCrystalItem(ItemStack item) {
-        if (item == null || item.getType() != Material.GOLDEN_APPLE || !item.hasItemMeta()) {
-            return false;
-        }
-        Byte marker = item.getItemMeta().getPersistentDataContainer()
-                .get(lifeCrystalItemKey, PersistentDataType.BYTE);
-        return marker != null && marker == (byte) 1;
+        return hasCustomItemMarker(item, Material.GOLDEN_APPLE, lifeCrystalItemKey);
     }
 
     private ItemStack getItemInHand(Player player, EquipmentSlot hand) {
@@ -320,6 +321,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             return;
         }
 
+        // 목적지는 아이템 제작자가 아니라 실제 우클릭한 플레이어의 개인 데이터에서 읽는다.
         Location destination = getLastDeathLocation(player);
         if (destination == null) {
             player.sendMessage(PREFIX + ChatColor.RED
