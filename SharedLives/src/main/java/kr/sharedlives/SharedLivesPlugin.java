@@ -426,18 +426,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
         }
 
-        // PlayerInventory#getContents의 슬롯 구성에 의존하지 않도록 보조 손도 별도로 확인한다.
-        ItemStack offHand = inventory.getItemInOffHand();
-        if (isReturnCompassItem(offHand)) {
-            removed += offHand.getAmount();
-            inventory.setItemInOffHand(null);
-        } else {
-            int nestedRemoved = removeReturnCompassesFromBundle(offHand);
-            if (nestedRemoved > 0) {
-                inventory.setItemInOffHand(offHand);
-                removed += nestedRemoved;
-            }
-        }
+        // PlayerInventory#getContents에는 보조 손(40번) 슬롯도 포함된다.
+        // 별도로 다시 검사하면 보조 손의 나침반을 중복 집계하므로 한 번만 순회한다.
         return removed;
     }
 
