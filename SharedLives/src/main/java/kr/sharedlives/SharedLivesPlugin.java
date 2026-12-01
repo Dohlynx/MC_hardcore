@@ -209,9 +209,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void discoverCustomRecipes(Player player) {
-        for (NamespacedKey key : customRecipeKeys) {
-            player.discoverRecipe(key);
-        }
+        // 귀환 나침반은 같은 결과물을 내는 네 가지 배치가 있으므로 레시피 북에는 대표 배치만 표시한다.
+        // 나머지 세 배치도 서버에 등록되어 있어 제작대에서 그대로 사용할 수 있다.
+        player.discoverRecipe(customRecipeKeys.getFirst());
+        player.discoverRecipe(customRecipeKeys.getLast());
     }
 
     private ItemStack createReturnCompassItem(int amount) {
@@ -600,6 +601,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         long quietPeriodTicks = Math.max(0L,
                 Math.min(1_728_000L, getConfig().getLong("display.action-bar.quiet-period-ticks", 100L)));
         actionBarQuietPeriodNanos = TimeUnit.MILLISECONDS.toNanos(quietPeriodTicks * 50L);
+        actionBarQuietPeriod.clear();
 
         String defaultActionBarFormat = "&e공유 목숨: &c%lives%";
         String actionBarFormatFromConfig = getConfig().getString("display.action-bar.format",
@@ -788,7 +790,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             cachedActionBarMessage = message;
         }
 
-        long now = System.nanoTime();
         Component actionBarComponent = cachedActionBarComponent;
 
         for (Player player : onlinePlayers) {
