@@ -286,8 +286,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onCustomItemUse(PlayerInteractEvent event) {
-        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR
-                && event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) {
+        // RIGHT_CLICK_AIR는 바닐라가 할 동작이 없다는 이유로 블록 상호작용만 DENY가 될 수 있다.
+        // ignoreCancelled=true 대신 아이템 사용 자체가 명시적으로 거부됐는지만 확인한다.
+        if (!CustomItemUsePolicy.shouldHandle(event.getAction(), event.useItemInHand())) {
             return;
         }
         EquipmentSlot hand = event.getHand();
