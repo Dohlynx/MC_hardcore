@@ -12,5 +12,5 @@ if errorlevel 1 (
     exit /b 1
 )
 echo.
-echo 빌드 완료: target\SharedLives-1.1.8.jar
+echo 빌드 완료: target\SharedLives-1.2.0.jar
 pause
