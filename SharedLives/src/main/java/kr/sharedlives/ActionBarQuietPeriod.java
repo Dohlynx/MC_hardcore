@@ -31,8 +31,7 @@ final class ActionBarQuietPeriod {
     }
 
     boolean runIfAllowed(UUID playerId, long nowNanos, Runnable action) {
-        boolean[] allowed = {false};
-        deadlines.compute(playerId, (id, deadline) -> {
+        Long blockedUntil = deadlines.compute(playerId, (id, deadline) -> {
             if (deadline != null && nowNanos - deadline < 0L) {
                 return deadline;
             }
@@ -40,10 +39,9 @@ final class ActionBarQuietPeriod {
             // Keep the action inside compute so a new overlay for this player
             // cannot slip between the check and the outgoing shared action bar.
             action.run();
-            allowed[0] = true;
             return null;
         });
-        return allowed[0];
+        return blockedUntil == null;
     }
 
     void remove(UUID playerId) {
