@@ -14,4 +14,22 @@ final class SavedPositionValidator {
                 && Float.isFinite(yaw)
                 && Float.isFinite(pitch);
     }
+
+    static boolean isValid(Object x, Object y, Object z, Object yaw, Object pitch) {
+        if (!(x instanceof Number xNumber)
+                || !(y instanceof Number yNumber)
+                || !(z instanceof Number zNumber)
+                || !(yaw instanceof Number yawNumber)
+                || !(pitch instanceof Number pitchNumber)) {
+            return false;
+        }
+
+        return isFinite(
+                xNumber.doubleValue(),
+                yNumber.doubleValue(),
+                zNumber.doubleValue(),
+                yawNumber.floatValue(),
+                pitchNumber.floatValue()
+        );
+    }
 }
