@@ -7,7 +7,6 @@ import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
-import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -40,6 +39,7 @@ import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -167,32 +167,27 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void registerCustomRecipes() {
-        customRecipeKeys = List.of(
-                new NamespacedKey(this, "return_compass_pearls_top"),
-                new NamespacedKey(this, "return_compass_pearls_bottom"),
-                new NamespacedKey(this, "return_compass_pearls_left"),
-                new NamespacedKey(this, "return_compass_pearls_right"),
-                new NamespacedKey(this, "life_crystal")
-        );
+        NamespacedKey returnCompassRecipeKey = new NamespacedKey(this, "return_compass_pearls_top");
+        NamespacedKey lifeCrystalRecipeKey = new NamespacedKey(this, "life_crystal");
+        customRecipeKeys = List.of(returnCompassRecipeKey, lifeCrystalRecipeKey);
 
+        // 이전 버전의 고정 배치 레시피가 플러그인 리로드 뒤 남지 않도록 제거한다.
+        for (NamespacedKey legacyKey : removedReturnCompassRecipeKeys()) {
+            Bukkit.removeRecipe(legacyKey);
+        }
         for (NamespacedKey key : customRecipeKeys) {
             Bukkit.removeRecipe(key);
         }
 
-        for (int i = 0; i < CustomRecipeLayouts.RETURN_COMPASS_PATTERNS.size(); i++) {
-            NamespacedKey key = customRecipeKeys.get(i);
-            ShapedRecipe recipe = new ShapedRecipe(
-                    key, createReturnCompassItem(1)
-            );
-            List<String> pattern = CustomRecipeLayouts.RETURN_COMPASS_PATTERNS.get(i);
-            recipe.shape(pattern.toArray(String[]::new));
-            recipe.setIngredient('P', Material.ENDER_PEARL);
-            recipe.setIngredient('A', Material.AMETHYST_SHARD);
-            recipe.setIngredient('C', Material.COMPASS);
-            Bukkit.addRecipe(recipe);
+        // ShapelessRecipe는 재료의 순서와 3x3 제작대 내 위치를 구분하지 않는다.
+        ShapelessRecipe returnCompassRecipe = new ShapelessRecipe(
+                returnCompassRecipeKey, createReturnCompassItem(1)
+        );
+        for (Material ingredient : CustomRecipeLayouts.RETURN_COMPASS_INGREDIENTS) {
+            returnCompassRecipe.addIngredient(ingredient);
         }
+        Bukkit.addRecipe(returnCompassRecipe);
 
-        NamespacedKey lifeCrystalRecipeKey = customRecipeKeys.getLast();
         ShapedRecipe lifeCrystalRecipe = new ShapedRecipe(
                 lifeCrystalRecipeKey, createLifeCrystalItem(1)
         );
@@ -208,9 +203,19 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
     }
 
+    private List<NamespacedKey> removedReturnCompassRecipeKeys() {
+        return List.of(
+                new NamespacedKey(this, "return_compass_pearls_bottom"),
+                new NamespacedKey(this, "return_compass_pearls_left"),
+                new NamespacedKey(this, "return_compass_pearls_right")
+        );
+    }
+
     private void discoverCustomRecipes(Player player) {
-        // 귀환 나침반은 같은 결과물을 내는 네 가지 배치가 있으므로 레시피 북에는 대표 배치만 표시한다.
-        // 나머지 세 배치도 서버에 등록되어 있어 제작대에서 그대로 사용할 수 있다.
+        // 구버전 recipe book에 남아 있을 수 있는 고정 배치 레시피를 지우고 새 무형식 레시피를 등록한다.
+        for (NamespacedKey legacyKey : removedReturnCompassRecipeKeys()) {
+            player.undiscoverRecipe(legacyKey);
+        }
         player.discoverRecipe(customRecipeKeys.getFirst());
         player.discoverRecipe(customRecipeKeys.getLast());
     }
@@ -734,12 +739,14 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 }
 
                 var packetType = event.getPacketType();
+                // 실제 Action Bar와 overlay 시스템 채팅만 수신자의 quiet 기간으로 계산한다.
+                // SET_PASSENGERS는 탑승자 목록 통지이므로 액션바 대체 메시지로 간주하지 않는다.
                 if (packetType != PacketType.Play.Server.ACTION_BAR
-                        && packetType != PacketType.Play.Server.SYSTEM_CHAT_MESSAGE
-                        && packetType != PacketType.Play.Server.SET_PASSENGERS) {
+                        && packetType != PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
                     return;
                 }
 
+                // PacketSendEvent의 associated player는 이 패킷을 받는 플레이어다.
                 Object packetPlayer = event.getPlayer();
                 if (!(packetPlayer instanceof Player player)) {
                     return;
@@ -752,21 +759,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     WrapperPlayServerSystemChatMessage systemChat =
                             new WrapperPlayServerSystemChatMessage(event);
                     isActionBar = systemChat.isOverlay();
-                }
-
-                // 탑승 안내("Shift를 눌러 내리기")는 별도 액션바 패킷이 아니다.
-                // 클라이언트가 SET_PASSENGERS 패킷을 받은 뒤 직접 HUD 안내를 표시하므로,
-                // 현재 플레이어가 승객 목록에 포함된 패킷도 액션바 표시 이벤트로 취급한다.
-                if (!isActionBar && packetType == PacketType.Play.Server.SET_PASSENGERS) {
-                    WrapperPlayServerSetPassengers passengers =
-                            new WrapperPlayServerSetPassengers(event);
-                    int playerEntityId = player.getEntityId();
-                    for (int passengerId : passengers.getPassengers()) {
-                        if (passengerId == playerEntityId) {
-                            isActionBar = true;
-                            break;
-                        }
-                    }
                 }
 
                 if (!isActionBar) {
