@@ -39,7 +39,7 @@ final class RevivalAllocator {
             boolean previouslyFunded,
             int livesBeforeDeath,
             int deathCost,
-            boolean olderPendingWasFunded,
+            boolean spentDeathLifeAssignedToOlderWaiter,
             int remainingLives
     ) {
         if (previouslyFunded) {
@@ -47,7 +47,7 @@ final class RevivalAllocator {
         }
         if (livesBeforeDeath > 0 && deathCost > 0) {
             // The life consumed by this death first belongs to an older FIFO waiter, if one exists.
-            return !olderPendingWasFunded;
+            return !spentDeathLifeAssignedToOlderWaiter;
         }
         return remainingLives > 0;
     }
