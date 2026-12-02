@@ -97,6 +97,7 @@ display:
 
 game-over:
   force-all-spectators: false
+  triggered: false # 플러그인이 관리하는 게임 종료 확정 상태
 ```
 
 | 설정 | 기본값 | 설명 |
@@ -108,7 +109,8 @@ game-over:
 | `display.action-bar.interval-ticks` | `20` | 표시 갱신 주기. 20틱은 1초다. |
 | `display.action-bar.quiet-period-ticks` | `100` | 다른 액션바 메시지를 감지한 뒤 표시를 멈출 시간. 100틱은 5초다. |
 | `display.action-bar.format` | `&e공유 목숨: &c%lives%` | 표시 형식. `%lives%`, `%death-cost%` 변수를 사용할 수 있다. |
-| `game-over.force-all-spectators` | `false` | 게임 종료가 확정됐을 때 생존자도 관전 모드로 전환할지 결정한다. 목숨이 0개가 된 뒤 추가 사망이 있어야 게임 종료가 확정된다. |\n| `game-over.triggered` | `false` | 플러그인이 관리한다. 전체 관전 모드에서 목숨 0인 상태의 추가 사망으로 게임 종료가 확정됐는지 저장한다. 직접 수정하지 않는 것이 좋다. |
+| `game-over.force-all-spectators` | `false` | 게임 종료가 확정됐을 때 생존자도 관전 모드로 전환할지 결정한다. 목숨이 0개가 된 뒤 추가 사망이 있어야 게임 종료가 확정된다. |
+| `game-over.triggered` | `false` | 플러그인이 관리한다. 전체 관전 모드에서 목숨 0인 상태의 추가 사망으로 게임 종료가 확정됐는지 저장한다. 직접 수정하지 않는 것이 좋다. |
 
 `config-version`과 `interval-config-version`은 플러그인이 관리한다. 이전 기본값인 목숨 3개와 액션바 2틱을 사용하던 기존 설정은 각각 6개와 20틱으로 자동 변경된다. 예전 기본값과 동일한 값을 직접 지정했는지는 구분할 수 없어 해당 사용자 설정도 변경될 수 있다.
 
