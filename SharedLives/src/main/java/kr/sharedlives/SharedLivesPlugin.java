@@ -171,13 +171,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         NamespacedKey lifeCrystalRecipeKey = new NamespacedKey(this, "life_crystal");
         customRecipeKeys = List.of(returnCompassRecipeKey, lifeCrystalRecipeKey);
 
-        // 이전 버전의 네 가지 shaped 레시피가 플러그인 리로드 뒤 남지 않도록 먼저 제거한다.
-        for (String legacyKey : List.of(
-                "return_compass_pearls_bottom",
-                "return_compass_pearls_left",
-                "return_compass_pearls_right"
-        )) {
-            Bukkit.removeRecipe(new NamespacedKey(this, legacyKey));
+        // 이전 버전의 고정 배치 레시피가 플러그인 리로드 뒤 남지 않도록 제거한다.
+        for (NamespacedKey legacyKey : removedReturnCompassRecipeKeys()) {
+            Bukkit.removeRecipe(legacyKey);
         }
         for (NamespacedKey key : customRecipeKeys) {
             Bukkit.removeRecipe(key);
@@ -207,8 +203,19 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
     }
 
+    private List<NamespacedKey> removedReturnCompassRecipeKeys() {
+        return List.of(
+                new NamespacedKey(this, "return_compass_pearls_bottom"),
+                new NamespacedKey(this, "return_compass_pearls_left"),
+                new NamespacedKey(this, "return_compass_pearls_right")
+        );
+    }
+
     private void discoverCustomRecipes(Player player) {
-        // 이전 버전과 같은 키를 사용해 이미 레시피를 발견한 플레이어도 새 무형식 조합으로 이어진다.
+        // 구버전 recipe book에 남아 있을 수 있는 고정 배치 레시피를 지우고 새 무형식 레시피를 등록한다.
+        for (NamespacedKey legacyKey : removedReturnCompassRecipeKeys()) {
+            player.undiscoverRecipe(legacyKey);
+        }
         player.discoverRecipe(customRecipeKeys.getFirst());
         player.discoverRecipe(customRecipeKeys.getLast());
     }
