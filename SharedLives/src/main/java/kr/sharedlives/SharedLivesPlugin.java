@@ -998,14 +998,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         int previous = remainingLives;
         remainingLives = Math.max(0, newAmount);
 
-        // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
-        int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
-
-        // 목숨을 0으로 설정하거나 차감하는 것만으로 게임이 종료되지는 않는다.
-        // 게임 종료는 전체 관전 모드에서 목숨 0인 상태로 추가 사망이 발생할 때 처리한다.
+        // 새 목숨이 추가되면 이전에 확정된 게임 종료 상태를 먼저 해제한 뒤 FIFO 대기자를 배정한다.
         if (remainingLives > 0) {
             gameOverTriggered = false;
         }
+
+        // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
+        int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
 
         if (previous != remainingLives) {
             // 주기 갱신을 기다리지 않고 목숨 수가 바뀐 즉시 표시한다.
@@ -1036,6 +1035,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID playerId = player.getUniqueId();
+            waitingForRevivalWorld.remove(playerId);
             RevivalEntry entry = pendingRevivals.get(playerId);
 
             if (player.isDead()) {
@@ -1666,8 +1666,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 if (args.length == 1 || (args.length == 2 && args[1].equalsIgnoreCase("status"))) {
                     sender.sendMessage(PREFIX + ChatColor.WHITE + "게임 종료 시 관전 방식: "
                             + (forceAllSpectatorsOnGameOver ? ChatColor.YELLOW + "전체 관전" : ChatColor.GREEN + "사망자만 관전"));
-                    sender.sendMessage(PREFIX + ChatColor.GRAY
-                            + "목숨이 0개가 된 뒤 추가 사망이 발생해야 게임이 종료됩니다.");
+                    if (remainingLives <= 0 && !gameOverTriggered) {
+                        sender.sendMessage(PREFIX + ChatColor.GRAY
+                                + "목숨이 0개입니다. 추가 사망이 발생해야 게임이 종료됩니다.");
+                    } else if (gameOverTriggered) {
+                        sender.sendMessage(PREFIX + ChatColor.RED + "게임 종료가 확정된 상태입니다.");
+                    }
                     sender.sendMessage(PREFIX + ChatColor.GRAY + "변경: /lives gameover <dead|all>");
                     return true;
                 }
@@ -1770,6 +1774,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 + (forceAllSpectatorsOnGameOver ? "전체 플레이어" : "사망한 플레이어만"));
         if (remainingLives <= 0 && !gameOverTriggered) {
             sender.sendMessage(PREFIX + ChatColor.GRAY + "추가 사망이 발생해야 게임이 종료됩니다.");
+        } else if (gameOverTriggered) {
+            sender.sendMessage(PREFIX + ChatColor.RED + "게임 종료가 확정된 상태입니다.");
         }
     }
 
