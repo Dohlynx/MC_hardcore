@@ -113,42 +113,42 @@ class RevivalAllocatorTest {
     }
 
     @Test
-    void detectsGameOverAfterReservedRevivalTicketsConsumeTheLastLife() {
-        UUID waiter = UUID.randomUUID();
-        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
-        queue.put(waiter, new Ticket(false));
-
-        int remainingLives = 1;
-        List<UUID> funded = RevivalAllocator.allocateOldest(
-                queue, remainingLives, ticket -> ticket.funded, ticket -> ticket.funded = true
-        );
-        remainingLives -= funded.size();
-
-        assertEquals(List.of(waiter), funded);
-        assertEquals(0, remainingLives);
-        assertTrue(RevivalAllocator.shouldAnnounceGameOver(2, remainingLives));
-        assertTrue(RevivalAllocator.shouldAnnounceGameOver(1, 0));
-        assertFalse(RevivalAllocator.shouldAnnounceGameOver(2, 1));
-        assertFalse(RevivalAllocator.shouldAnnounceGameOver(0, 0));
-        assertFalse(RevivalAllocator.shouldAnnounceGameOver(0, 5));
+    void lastLifeSpentByDeathFundsTheCurrentPlayerWhenNoOlderWaiterExists() {
+        assertTrue(RevivalAllocator.shouldFundCurrentDeath(
+                false, 1, 1, false, 0
+        ));
     }
 
     @Test
-    void detectsGameOverWhenJoinProcessingAllocatesTheFinalLife() {
-        UUID joinedWaiter = UUID.randomUUID();
-        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
-        queue.put(joinedWaiter, new Ticket(false));
+    void lastLifeSpentByDeathGoesToAnOlderFifoWaiterBeforeTheCurrentPlayer() {
+        assertFalse(RevivalAllocator.shouldFundCurrentDeath(
+                false, 1, 1, true, 0
+        ));
+        assertTrue(RevivalAllocator.shouldFundCurrentDeath(
+                false, 2, 1, false, 1
+        ));
+    }
 
-        int previousLives = 1;
-        int remainingLives = 1;
-        List<UUID> funded = RevivalAllocator.allocateOldest(
-                queue, remainingLives, ticket -> ticket.funded, ticket -> ticket.funded = true
-        );
-        remainingLives -= funded.size();
+    @Test
+    void previouslyFundedPlayerKeepsTheirRevivalTicket() {
+        assertTrue(RevivalAllocator.shouldFundCurrentDeath(
+                true, 0, 1, false, 0
+        ));
+    }
 
-        assertEquals(List.of(joinedWaiter), funded);
-        assertEquals(0, remainingLives);
-        assertTrue(RevivalAllocator.shouldAnnounceGameOver(previousLives, remainingLives));
+    @Test
+    void gameOverRequiresAnAdditionalDeathAtZeroLivesInAllSpectatorMode() {
+        assertTrue(RevivalAllocator.shouldTriggerGameOver(true, 0));
+        assertTrue(RevivalAllocator.shouldTriggerGameOver(true, -1));
+        assertFalse(RevivalAllocator.shouldTriggerGameOver(true, 1));
+        assertFalse(RevivalAllocator.shouldTriggerGameOver(false, 0));
+        assertFalse(RevivalAllocator.shouldTriggerGameOver(false, 1));
+    }
+
+    @Test
+    void changingTheLifeBalanceToZeroDoesNotItselfTriggerGameOver() {
+        // Game-over triggering is evaluated against the balance before a death, not a command's new balance.
+        assertFalse(RevivalAllocator.shouldTriggerGameOver(true, 1));
     }
 
     @Test
