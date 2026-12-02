@@ -746,6 +746,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     return;
                 }
 
+                // PacketSendEvent의 associated player는 이 패킷을 받는 플레이어다.
                 Object packetPlayer = event.getPlayer();
                 if (!(packetPlayer instanceof Player player)) {
                     return;
