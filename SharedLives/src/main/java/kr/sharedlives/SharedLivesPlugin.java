@@ -922,9 +922,16 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         int previousLives = remainingLives;
+        boolean triggerGameOverAfterDeath = RevivalAllocator.shouldTriggerGameOver(
+                forceAllSpectatorsOnGameOver, previousLives
+        );
+        boolean spentDeathLifeAssignedToOlderWaiter = false;
 
         if (previousLives > 0 && deathCost > 0) {
             setLives((int) Math.max(0L, (long) remainingLives - deathCost), false);
+            // 이번 사망으로 차감된 목숨도 부활권 하나를 제공한다.
+            // 이미 기다리던 플레이어가 있다면 FIFO 순서에 따라 현재 사망자보다 먼저 배정한다.
+            spentDeathLifeAssignedToOlderWaiter = fundOneOldestPendingRevival();
             Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
                     + "님이 사망했습니다. " + ChatColor.WHITE
                     + previousLives + " → " + remainingLives + "개 남았습니다.");
@@ -936,9 +943,19 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     + "님이 사망했습니다. 부활 대기열에 등록됐습니다.");
         }
 
-        // 먼저 사망한 대기자에게 목숨을 배정하고 난 뒤 현재 사망자를 뒤에 넣는다.
-        // 사망 후 남은 목숨이 1개 이상이면 현재 플레이어는 부활권을 확보한 상태다.
-        queueRevival(player, previouslyFunded || remainingLives > 0);
+        boolean fundedForCurrentDeath = RevivalAllocator.shouldFundCurrentDeath(
+                previouslyFunded,
+                previousLives,
+                deathCost,
+                spentDeathLifeAssignedToOlderWaiter,
+                remainingLives
+        );
+        queueRevival(player, fundedForCurrentDeath);
+
+        // 잔액이 0이 된 시점이 아니라, 이미 0인 상태에서 추가 사망이 발생했을 때만 게임을 종료한다.
+        if (triggerGameOverAfterDeath) {
+            triggerGameOver();
+        }
     }
 
     @EventHandler
@@ -1309,6 +1326,24 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             }
         }
         return fundedPlayers.size();
+    }
+
+    private boolean fundOneOldestPendingRevival() {
+        if (pendingRevivals.isEmpty()) return false;
+
+        // 사망으로 이미 차감된 목숨 1개를 사용하므로 remainingLives는 다시 줄이지 않는다.
+        List<UUID> fundedPlayers = RevivalAllocator.allocateOldest(
+                pendingRevivals, 1,
+                entry -> entry.funded || (entry.forcedAlive && !forceAllSpectatorsOnGameOver),
+                entry -> entry.funded = true
+        );
+        if (fundedPlayers.isEmpty()) return false;
+
+        Player player = Bukkit.getPlayer(fundedPlayers.getFirst());
+        if (player != null && player.isOnline()) {
+            preparePendingPlayer(player);
+        }
+        return true;
     }
 
     private void resumePendingRevivals() {
