@@ -31,6 +31,20 @@ class ActionBarQuietPeriodTest {
     }
 
     @Test
+    void overlayForOnePlayerDoesNotSuppressAnotherPlayersSharedActionBar() {
+        ActionBarQuietPeriod quietPeriod = new ActionBarQuietPeriod();
+        UUID sleepingPlayer = UUID.randomUUID();
+        UUID observingPlayer = UUID.randomUUID();
+
+        quietPeriod.mark(sleepingPlayer, 1_000L, FIVE_SECONDS);
+
+        assertFalse(quietPeriod.runIfAllowed(sleepingPlayer, 1_001L, () -> {
+        }));
+        assertTrue(quietPeriod.runIfAllowed(observingPlayer, 1_001L, () -> {
+        }));
+    }
+
+    @Test
     void restartsTheFiveSecondWindowForEveryNewOverlay() {
         ActionBarQuietPeriod quietPeriod = new ActionBarQuietPeriod();
         UUID playerId = UUID.randomUUID();
