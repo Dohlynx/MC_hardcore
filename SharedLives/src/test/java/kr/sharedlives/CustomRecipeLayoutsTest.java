@@ -19,6 +19,13 @@ class CustomRecipeLayoutsTest {
         assertFalse(ingredients.contains(Material.AMETHYST_SHARD));
     }
 
+    private static long count(List<String> pattern, char symbol) {
+        return pattern.stream()
+                .flatMapToInt(String::chars)
+                .filter(value -> value == symbol)
+                .count();
+    }
+
     @Test
     void lifeCrystalUsesGoldenAppleIngredientAndProducesNetherStar() {
         List<String> pattern = CustomRecipeLayouts.LIFE_CRYSTAL_PATTERN;
