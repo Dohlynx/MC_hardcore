@@ -35,8 +35,25 @@ final class RevivalAllocator {
         );
     }
 
-    static boolean shouldAnnounceGameOver(int previousLives, int remainingLives) {
-        return previousLives > 0 && remainingLives <= 0;
+    static boolean shouldFundCurrentDeath(
+            boolean previouslyFunded,
+            int livesBeforeDeath,
+            int deathCost,
+            boolean olderPendingWasFunded,
+            int remainingLives
+    ) {
+        if (previouslyFunded) {
+            return true;
+        }
+        if (livesBeforeDeath > 0 && deathCost > 0) {
+            // The life consumed by this death first belongs to an older FIFO waiter, if one exists.
+            return !olderPendingWasFunded;
+        }
+        return remainingLives > 0;
+    }
+
+    static boolean shouldTriggerGameOver(boolean forceAllSpectatorsOnGameOver, int livesBeforeDeath) {
+        return forceAllSpectatorsOnGameOver && livesBeforeDeath <= 0;
     }
 
     static <K, V> List<K> allocateOldest(
