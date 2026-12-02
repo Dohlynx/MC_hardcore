@@ -2,9 +2,9 @@
 
 Minecraft Java Edition 26.3 기반 Spigot 서버 프로젝트다. 주요 플러그인인 **SharedLives**는 서버에 접속한 플레이어가 하나의 목숨 수를 공유하도록 관리한다.
 
-- 최신 버전: **1.2.4**
-- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.4/SharedLives-1.2.4.jar)
-- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.4/SharedLives-1.2.4.jar.sha256)
+- 최신 버전: **1.2.5**
+- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.5/SharedLives-1.2.5.jar)
+- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.5/SharedLives-1.2.5.jar.sha256)
 - [변경 이력](SharedLives/CHANGELOG.md)
 
 ## 기능
@@ -15,31 +15,15 @@ Minecraft Java Edition 26.3 기반 Spigot 서버 프로젝트다. 주요 플러�
 
 기본 게임 종료 방식은 공유 목숨이 0개인 상태에서 사망한 플레이어만 관전 모드로 전환하는 것이다. `/lives gameover all`을 사용하면 생존자도 관전 모드로 전환할 수 있다.
 
-공유 목숨은 기본적으로 Action Bar에 표시한다. 다른 플러그인이나 바닐라 메시지가 액션바를 사용하면 기본 5초 동안 공유 목숨 표시를 멈춘다.
+공유 목숨은 기본적으로 Action Bar에 표시한다. 다른 플러그인이나 바닐라가 실제 액션바 또는 Action Bar 형식의 시스템 메시지를 특정 플레이어에게 보내면 해당 플레이어만 기본 5초 동안 공유 목숨 표시를 멈춘다. 이 대기 시간은 플레이어마다 따로 관리하며, 다른 플레이어의 표시는 영향을 받지 않는다. 탑승자 목록 변경 패킷은 액션바 메시지로 취급하지 않는다.
 
 ## 커스텀 아이템
 
 ### 귀환 나침반
 
-제작대 중앙에 나침반을 놓고 엔더 진주 3개와 자수정 조각 3개를 각각 한 줄로 배치한다. 두 재료 줄은 가로 또는 세로로 놓을 수 있으며, 위아래 또는 좌우 순서를 바꿀 수 있어 총 네 가지 조합이 가능하다.
+제작대 3×3 칸에 나침반 1개와 엔더 진주 2개를 놓으면 된다. **재료의 위치와 순서는 상관없다.** 세 재료를 어느 칸에 배치하든 귀환 나침반을 제작할 수 있으며 자수정 조각은 필요하지 않다.
 
-가로 배치:
-
-```text
-P P P
-  C
-A A A
-```
-
-세로 배치:
-
-```text
-P   A
-P C A
-P   A
-```
-
-`P`는 엔더 진주, `A`는 자수정 조각, `C`는 나침반이다. 레시피 북에는 대표 조합 하나만 표시되지만 네 가지 배치를 모두 사용할 수 있다.
+`C`는 나침반, `P`는 엔더 진주다. 레시피 북에는 무형식 조합 하나로 표시된다.
 
 귀환 나침반은 **제작자나 특정 플레이어에게 귀속되지 않는다.** 다른 플레이어에게 건네도 정상적으로 사용할 수 있으며, 우클릭한 플레이어 자신의 마지막 사망 위치로 이동한다. 따라서 전달받은 플레이어에게도 사망 기록이 있어야 한다. 마지막 사망 위치가 없거나 해당 월드가 로드되지 않았다면 이동하지 않고 아이템도 소모하지 않는다.
 
@@ -66,7 +50,7 @@ D D D
 - Java 25
 - PacketEvents 2.14.0
 
-1. [SharedLives 1.2.4 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.4/SharedLives-1.2.4.jar)을 받는다.
+1. [SharedLives 1.2.5 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.5/SharedLives-1.2.5.jar)을 받는다.
 2. [PacketEvents 2.14.0 Spigot 빌드](https://modrinth.com/plugin/packetevents/version/2.14.0%2Bspigot)를 받는다.
 3. 두 JAR 파일을 서버의 `plugins` 폴더에 넣고 서버를 재시작한다.
 
@@ -137,4 +121,4 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-빌드 결과는 `SharedLives/target/SharedLives-1.2.4.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
+빌드 결과는 `SharedLives/target/SharedLives-1.2.5.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
