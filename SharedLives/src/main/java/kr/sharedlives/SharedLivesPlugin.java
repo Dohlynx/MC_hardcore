@@ -1359,7 +1359,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void resumePendingRevivals() {
-        int previousLives = remainingLives;
         int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
         if (funded > 0) {
             updateActionBar();
@@ -1630,7 +1629,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         if (entry != null) {
             waitingForRevivalWorld.remove(playerId);
-            int previousLives = remainingLives;
             int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
             if (funded > 0) {
                 updateActionBar();
@@ -1666,8 +1664,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         switch (action) {
             case "gameover": {
                 if (args.length == 1 || (args.length == 2 && args[1].equalsIgnoreCase("status"))) {
-                    sender.sendMessage(PREFIX + ChatColor.WHITE + "목숨 0개일 때 관전 방식: "
+                    sender.sendMessage(PREFIX + ChatColor.WHITE + "게임 종료 시 관전 방식: "
                             + (forceAllSpectatorsOnGameOver ? ChatColor.YELLOW + "전체 관전" : ChatColor.GREEN + "사망자만 관전"));
+                    sender.sendMessage(PREFIX + ChatColor.GRAY
+                            + "목숨이 0개가 된 뒤 추가 사망이 발생해야 게임이 종료됩니다.");
                     sender.sendMessage(PREFIX + ChatColor.GRAY + "변경: /lives gameover <dead|all>");
                     return true;
                 }
@@ -1694,8 +1694,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
                         + (forceAllSpectatorsOnGameOver
-                        ? "목숨이 0개가 되면 모든 플레이어가 관전 모드로 전환되도록 설정됐습니다."
-                        : "목숨이 0개가 되면 사망한 플레이어만 관전 모드로 전환되도록 설정됐습니다."));
+                        ? "목숨이 0개인 상태에서 추가 사망이 발생하면 모든 플레이어가 관전 모드로 전환됩니다."
+                        : "목숨이 0개인 상태에서 사망한 플레이어만 관전 모드로 전환됩니다."));
                 return true;
             }
             case "set":
@@ -1766,8 +1766,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private void sendStatus(CommandSender sender) {
         sender.sendMessage(PREFIX + ChatColor.WHITE + "남은 공유 목숨: " + ChatColor.GREEN + remainingLives + "개");
         sender.sendMessage(PREFIX + ChatColor.GRAY + "사망 시 차감: " + deathCost + "개");
-        sender.sendMessage(PREFIX + ChatColor.GRAY + "목숨 0개일 때 관전: "
+        sender.sendMessage(PREFIX + ChatColor.GRAY + "게임 종료 시 관전: "
                 + (forceAllSpectatorsOnGameOver ? "전체 플레이어" : "사망한 플레이어만"));
+        if (remainingLives <= 0 && !gameOverTriggered) {
+            sender.sendMessage(PREFIX + ChatColor.GRAY + "추가 사망이 발생해야 게임이 종료됩니다.");
+        }
     }
 
     private Integer parseAmount(String raw) {
