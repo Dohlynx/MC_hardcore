@@ -129,6 +129,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private int remainingLives;
     private int deathCost;
     private boolean forceAllSpectatorsOnGameOver;
+    private boolean gameOverTriggered;
     private boolean immediateRespawnEnabled;
     private final Map<UUID, Boolean> previousImmediateRespawnRules = new HashMap<>();
 
@@ -576,6 +577,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().set("auto-respawn", null);
         getConfig().set("game-over.force-spectator", null);
         getConfig().addDefault("game-over.force-all-spectators", false);
+        getConfig().addDefault("game-over.triggered", false);
         getConfig().addDefault("respawn.immediate-respawn", true);
         getConfig().addDefault("display.action-bar.enabled", true);
         getConfig().addDefault("display.action-bar.interval-ticks", 2);
@@ -630,6 +632,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         } else {
             remainingLives = Math.max(0, getConfig().getInt("remaining-lives", startingLives));
         }
+        // 목숨이 0이라는 사실만으로 게임이 끝난 것은 아니다. 실제 0목숨 상태의 사망으로 종료가 확정된 경우만 복구한다.
+        gameOverTriggered = remainingLives <= 0
+                && getConfig().getBoolean("game-over.triggered", false);
 
         loadPendingRevivals();
         restartActionBarTask();
@@ -917,9 +922,16 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         }
 
         int previousLives = remainingLives;
+        boolean triggerGameOverAfterDeath = RevivalAllocator.shouldTriggerGameOver(
+                forceAllSpectatorsOnGameOver, previousLives
+        );
+        boolean spentDeathLifeAssignedToOlderWaiter = false;
 
         if (previousLives > 0 && deathCost > 0) {
             setLives((int) Math.max(0L, (long) remainingLives - deathCost), false);
+            // 이번 사망으로 차감된 목숨도 부활권 하나를 제공한다.
+            // 이미 기다리던 플레이어가 있다면 FIFO 순서에 따라 현재 사망자보다 먼저 배정한다.
+            spentDeathLifeAssignedToOlderWaiter = fundOneOldestPendingRevival();
             Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW + player.getName()
                     + "님이 사망했습니다. " + ChatColor.WHITE
                     + previousLives + " → " + remainingLives + "개 남았습니다.");
@@ -931,9 +943,19 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     + "님이 사망했습니다. 부활 대기열에 등록됐습니다.");
         }
 
-        // 먼저 사망한 대기자에게 목숨을 배정하고 난 뒤 현재 사망자를 뒤에 넣는다.
-        // 사망 후 남은 목숨이 1개 이상이면 현재 플레이어는 부활권을 확보한 상태다.
-        queueRevival(player, previouslyFunded || remainingLives > 0);
+        boolean fundedForCurrentDeath = RevivalAllocator.shouldFundCurrentDeath(
+                previouslyFunded,
+                previousLives,
+                deathCost,
+                spentDeathLifeAssignedToOlderWaiter,
+                remainingLives
+        );
+        queueRevival(player, fundedForCurrentDeath);
+
+        // 잔액이 0이 된 시점이 아니라, 이미 0인 상태에서 추가 사망이 발생했을 때만 게임을 종료한다.
+        if (triggerGameOverAfterDeath) {
+            triggerGameOver();
+        }
     }
 
     @EventHandler
@@ -976,11 +998,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         int previous = remainingLives;
         remainingLives = Math.max(0, newAmount);
 
+        // 새 목숨이 추가되면 이전에 확정된 게임 종료 상태를 먼저 해제한 뒤 FIFO 대기자를 배정한다.
+        if (remainingLives > 0) {
+            gameOverTriggered = false;
+        }
+
         // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
         int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
-
-        // 대기자에게 부활권을 예약한 뒤 최종 잔액을 기준으로 게임 종료 전환을 판정한다.
-        handleGameOverTransition(previous, true);
 
         if (previous != remainingLives) {
             // 주기 갱신을 기다리지 않고 목숨 수가 바뀐 즉시 표시한다.
@@ -993,16 +1017,16 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private boolean isGameOver() {
-        return remainingLives <= 0;
+        return gameOverTriggered;
     }
 
-    private void handleGameOverTransition(int previousLives, boolean scheduleSpectators) {
-        if (!RevivalAllocator.shouldAnnounceGameOver(previousLives, remainingLives)) return;
+    private void triggerGameOver() {
+        if (gameOverTriggered || !forceAllSpectatorsOnGameOver) return;
 
-        Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했습니다. 게임이 종료됐습니다.");
-        if (scheduleSpectators && forceAllSpectatorsOnGameOver) {
-            Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
-        }
+        gameOverTriggered = true;
+        Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨이 0개인 상태에서 사망자가 발생했습니다. 게임이 종료됐습니다.");
+        savePendingRevivals();
+        Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
     }
 
 
@@ -1011,27 +1035,40 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID playerId = player.getUniqueId();
+            waitingForRevivalWorld.remove(playerId);
             RevivalEntry entry = pendingRevivals.get(playerId);
 
             if (player.isDead()) {
-                if (entry == null) {
+                if (entry == null || entry.forcedAlive) {
+                    // 사망 화면에 있는 플레이어는 생존자 복귀 기록이 아니라 미배정 대기자로 취급한다.
                     pendingRevivals.put(playerId, new RevivalEntry(false, null));
-                } else if (entry.forcedAlive) {
-                    // 사망 화면에 있는 플레이어는 생존자 복귀 기록이 아니라 사망 대기자로 취급한다.
-                    pendingRevivals.remove(playerId);
-                    pendingRevivals.put(playerId, new RevivalEntry(entry.funded, null));
+                } else if (entry.funded) {
+                    // 게임 종료 이후에는 이미 예약된 부활권도 더 이상 부활을 시작하지 않는다.
+                    entry.funded = false;
                 }
+                cancelDeathCountdown(playerId);
                 preparePendingPlayer(player);
                 continue;
             }
 
             if (entry == null) {
-                // 전체 관전으로 전환된 생존자는 사망 대기자와 구분해 모드 해제 시 복구한다.
+                // 생존자는 전체 관전 종료 시 복구할 위치와 게임 모드를 보관한다.
                 pendingRevivals.put(playerId,
                         new RevivalEntry(false, SavedPosition.from(player.getLocation()), true,
                                 player.getGameMode() == GameMode.SPECTATOR
                                         ? GameMode.SURVIVAL : player.getGameMode()));
+            } else if (!entry.forcedAlive && entry.funded) {
+                // 이미 리스폰해 카운트다운 중이던 플레이어도 전체 관전 대상으로 전환한다.
+                cancelDeathCountdown(playerId);
+                BukkitTask preparationTask = preparationTasks.remove(playerId);
+                if (preparationTask != null) preparationTask.cancel();
+                preparingPendingPlayers.remove(playerId);
+                entry.funded = false;
+                entry.forcedAlive = true;
+                entry.position = SavedPosition.from(player.getLocation());
+                entry.returnGameMode = GameMode.SURVIVAL;
             }
+
             if (player.getGameMode() != GameMode.SPECTATOR) {
                 player.setGameMode(GameMode.SPECTATOR);
             }
@@ -1233,6 +1270,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private void persistPendingRevivals() {
         pendingSaveDirty = false;
         getConfig().set("remaining-lives", remainingLives);
+        getConfig().set("game-over.triggered", gameOverTriggered);
         List<String> order = new ArrayList<>();
         getConfig().set("game-over.pending-data", null);
 
@@ -1302,11 +1340,27 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         return fundedPlayers.size();
     }
 
+    private boolean fundOneOldestPendingRevival() {
+        if (pendingRevivals.isEmpty()) return false;
+
+        // 사망으로 이미 차감된 목숨 1개를 사용하므로 remainingLives는 다시 줄이지 않는다.
+        List<UUID> fundedPlayers = RevivalAllocator.allocateOldest(
+                pendingRevivals, 1,
+                entry -> entry.funded || (entry.forcedAlive && !forceAllSpectatorsOnGameOver),
+                entry -> entry.funded = true
+        );
+        if (fundedPlayers.isEmpty()) return false;
+
+        Player player = Bukkit.getPlayer(fundedPlayers.getFirst());
+        if (player != null && player.isOnline()) {
+            preparePendingPlayer(player);
+        }
+        return true;
+    }
+
     private void resumePendingRevivals() {
-        int previousLives = remainingLives;
         int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
         if (funded > 0) {
-            handleGameOverTransition(previousLives, false);
             updateActionBar();
             savePendingRevivals();
         }
@@ -1348,6 +1402,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 player.setGameMode(GameMode.SPECTATOR);
             }
 
+            // 전체 관전 게임이 확정된 경우에는 남아 있던 예약 부활도 시작하지 않는다.
+            if (isGameOver() && forceAllSpectatorsOnGameOver) return;
             if (entry.funded) startDeathCountdown(player);
         });
         preparationTasks.put(playerId, task);
@@ -1371,6 +1427,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         final int[] secondsRemaining = {3};
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(this, () -> {
             if (!player.isOnline()) {
+                cancelDeathCountdown(playerId);
+                return;
+            }
+            if (isGameOver() && forceAllSpectatorsOnGameOver) {
                 cancelDeathCountdown(playerId);
                 return;
             }
@@ -1410,7 +1470,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void finishRevival(Player player, int retryCount) {
-        if (!player.isOnline()) return;
+        if (!player.isOnline() || (isGameOver() && forceAllSpectatorsOnGameOver)) return;
         UUID playerId = player.getUniqueId();
         RevivalEntry entry = pendingRevivals.get(playerId);
         if (entry == null || !entry.funded) return;
@@ -1569,10 +1629,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
         if (entry != null) {
             waitingForRevivalWorld.remove(playerId);
-            int previousLives = remainingLives;
             int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
             if (funded > 0) {
-                handleGameOverTransition(previousLives, true);
                 updateActionBar();
                 savePendingRevivals();
             }
@@ -1606,8 +1664,14 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         switch (action) {
             case "gameover": {
                 if (args.length == 1 || (args.length == 2 && args[1].equalsIgnoreCase("status"))) {
-                    sender.sendMessage(PREFIX + ChatColor.WHITE + "목숨 0개일 때 관전 방식: "
+                    sender.sendMessage(PREFIX + ChatColor.WHITE + "게임 종료 시 관전 방식: "
                             + (forceAllSpectatorsOnGameOver ? ChatColor.YELLOW + "전체 관전" : ChatColor.GREEN + "사망자만 관전"));
+                    if (remainingLives <= 0 && !gameOverTriggered) {
+                        sender.sendMessage(PREFIX + ChatColor.GRAY
+                                + "목숨이 0개입니다. 추가 사망이 발생해야 게임이 종료됩니다.");
+                    } else if (gameOverTriggered) {
+                        sender.sendMessage(PREFIX + ChatColor.RED + "게임 종료가 확정된 상태입니다.");
+                    }
                     sender.sendMessage(PREFIX + ChatColor.GRAY + "변경: /lives gameover <dead|all>");
                     return true;
                 }
@@ -1634,8 +1698,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
 
                 Bukkit.broadcastMessage(PREFIX + ChatColor.YELLOW
                         + (forceAllSpectatorsOnGameOver
-                        ? "목숨이 0개가 되면 모든 플레이어가 관전 모드로 전환되도록 설정됐습니다."
-                        : "목숨이 0개가 되면 사망한 플레이어만 관전 모드로 전환되도록 설정됐습니다."));
+                        ? "목숨이 0개인 상태에서 추가 사망이 발생하면 모든 플레이어가 관전 모드로 전환됩니다."
+                        : "목숨이 0개인 상태에서 사망한 플레이어만 관전 모드로 전환됩니다."));
                 return true;
             }
             case "set":
@@ -1706,8 +1770,13 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private void sendStatus(CommandSender sender) {
         sender.sendMessage(PREFIX + ChatColor.WHITE + "남은 공유 목숨: " + ChatColor.GREEN + remainingLives + "개");
         sender.sendMessage(PREFIX + ChatColor.GRAY + "사망 시 차감: " + deathCost + "개");
-        sender.sendMessage(PREFIX + ChatColor.GRAY + "목숨 0개일 때 관전: "
+        sender.sendMessage(PREFIX + ChatColor.GRAY + "게임 종료 시 관전: "
                 + (forceAllSpectatorsOnGameOver ? "전체 플레이어" : "사망한 플레이어만"));
+        if (remainingLives <= 0 && !gameOverTriggered) {
+            sender.sendMessage(PREFIX + ChatColor.GRAY + "추가 사망이 발생해야 게임이 종료됩니다.");
+        } else if (gameOverTriggered) {
+            sender.sendMessage(PREFIX + ChatColor.RED + "게임 종료가 확정된 상태입니다.");
+        }
     }
 
     private Integer parseAmount(String raw) {

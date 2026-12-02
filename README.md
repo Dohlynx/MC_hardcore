@@ -2,9 +2,9 @@
 
 Minecraft Java Edition 26.3 기반 Spigot 서버 프로젝트다. 주요 플러그인인 **SharedLives**는 서버에 접속한 플레이어가 하나의 목숨 수를 공유하도록 관리한다.
 
-- 최신 버전: **1.2.5**
-- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.5/SharedLives-1.2.5.jar)
-- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.5/SharedLives-1.2.5.jar.sha256)
+- 최신 버전: **1.2.6**
+- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.6/SharedLives-1.2.6.jar)
+- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.6/SharedLives-1.2.6.jar.sha256)
 - [변경 이력](SharedLives/CHANGELOG.md)
 
 ## 기능
@@ -13,7 +13,9 @@ Minecraft Java Edition 26.3 기반 Spigot 서버 프로젝트다. 주요 플러�
 
 부활권을 받은 플레이어는 정상적으로 리스폰한 뒤 관전 모드에서 3초 카운트다운을 진행한다. 카운트다운이 끝나면 저장된 리스폰 위치로 이동하고 서바이벌 모드로 돌아온다. 대기열과 목숨 수는 설정 파일에 저장해 서버를 재시작해도 복구한다.
 
-기본 게임 종료 방식은 공유 목숨이 0개인 상태에서 사망한 플레이어만 관전 모드로 전환하는 것이다. `/lives gameover all`을 사용하면 생존자도 관전 모드로 전환할 수 있다.
+사망 시 공유 목숨을 차감하고 해당 사망에 사용된 목숨으로 부활권을 배정한다. 따라서 공유 목숨이 1개 남은 상태에서 사망하면 잔액은 0개가 되지만 해당 플레이어는 부활한다. 이미 부활을 기다리는 플레이어가 있다면 FIFO 순서에 따라 먼저 부활권을 배정한다.
+
+공유 목숨이 0개가 된 것만으로 게임이 끝나지는 않는다. 이후 다시 사망한 플레이어는 부활권을 받지 못하고 관전 모드가 된다. 기본 `dead` 모드에서는 사망한 플레이어만 관전한다. `/lives gameover all` 모드에서는 목숨이 0개인 상태에서 추가 사망이 발생한 순간 게임 종료 메시지를 보내고 모든 플레이어를 관전 모드로 전환한다. `/lives remove`나 `/lives set 0`으로 목숨을 0으로 변경하는 것만으로는 게임이 종료되지 않는다.
 
 공유 목숨은 기본적으로 Action Bar에 표시한다. 다른 플러그인이나 바닐라가 실제 액션바 또는 Action Bar 형식의 시스템 메시지를 특정 플레이어에게 보내면 해당 플레이어만 기본 5초 동안 공유 목숨 표시를 멈춘다. 이 대기 시간은 플레이어마다 따로 관리하며, 다른 플레이어의 표시는 영향을 받지 않는다. 탑승자 목록 변경 패킷은 액션바 메시지로 취급하지 않는다.
 
@@ -50,7 +52,7 @@ D D D
 - Java 25
 - PacketEvents 2.14.0
 
-1. [SharedLives 1.2.5 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.5/SharedLives-1.2.5.jar)을 받는다.
+1. [SharedLives 1.2.6 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.6/SharedLives-1.2.6.jar)을 받는다.
 2. [PacketEvents 2.14.0 Spigot 빌드](https://modrinth.com/plugin/packetevents/version/2.14.0%2Bspigot)를 받는다.
 3. 두 JAR 파일을 서버의 `plugins` 폴더에 넣고 서버를 재시작한다.
 
@@ -67,8 +69,8 @@ PacketEvents는 SharedLives에 포함되어 있지 않으므로 별도로 설치
 | `/lives reset` | `starting-lives` 값으로 초기화 |
 | `/lives reload` | 설정 파일 다시 불러오기 |
 | `/lives gameover` | 현재 게임 종료 방식 확인 |
-| `/lives gameover dead` | 사망한 플레이어만 관전 모드로 전환 |
-| `/lives gameover all` | 모든 플레이어를 관전 모드로 전환 |
+| `/lives gameover dead` | 게임 종료 후 사망한 플레이어만 관전 모드로 전환 |
+| `/lives gameover all` | 게임 종료 후 모든 플레이어를 관전 모드로 전환 |
 
 **권한:** 현재 `plugin.yml`에는 명령어 권한이 따로 지정되어 있지 않다. OP가 아닌 플레이어도 목숨 설정과 변경을 포함한 모든 명령어를 사용할 수 있다.
 
@@ -95,6 +97,7 @@ display:
 
 game-over:
   force-all-spectators: false
+  triggered: false # 플러그인이 관리하는 게임 종료 확정 상태
 ```
 
 | 설정 | 기본값 | 설명 |
@@ -106,7 +109,8 @@ game-over:
 | `display.action-bar.interval-ticks` | `20` | 표시 갱신 주기. 20틱은 1초다. |
 | `display.action-bar.quiet-period-ticks` | `100` | 다른 액션바 메시지를 감지한 뒤 표시를 멈출 시간. 100틱은 5초다. |
 | `display.action-bar.format` | `&e공유 목숨: &c%lives%` | 표시 형식. `%lives%`, `%death-cost%` 변수를 사용할 수 있다. |
-| `game-over.force-all-spectators` | `false` | 목숨이 0개일 때 생존자도 관전 모드로 전환할지 결정한다. |
+| `game-over.force-all-spectators` | `false` | 게임 종료가 확정됐을 때 생존자도 관전 모드로 전환할지 결정한다. 목숨이 0개가 된 뒤 추가 사망이 있어야 게임 종료가 확정된다. |
+| `game-over.triggered` | `false` | 플러그인이 관리한다. 전체 관전 모드에서 목숨 0인 상태의 추가 사망으로 게임 종료가 확정됐는지 저장한다. 직접 수정하지 않는 것이 좋다. |
 
 `config-version`과 `interval-config-version`은 플러그인이 관리한다. 이전 기본값인 목숨 3개와 액션바 2틱을 사용하던 기존 설정은 각각 6개와 20틱으로 자동 변경된다. 예전 기본값과 동일한 값을 직접 지정했는지는 구분할 수 없어 해당 사용자 설정도 변경될 수 있다.
 
@@ -121,4 +125,4 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-빌드 결과는 `SharedLives/target/SharedLives-1.2.5.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
+빌드 결과는 `SharedLives/target/SharedLives-1.2.6.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
