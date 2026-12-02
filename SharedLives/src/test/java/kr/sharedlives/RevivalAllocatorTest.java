@@ -130,6 +130,23 @@ class RevivalAllocatorTest {
     }
 
     @Test
+    void spentFinalLifeFundsTheOldestWaiterBeforeTheNewDeath() {
+        UUID olderWaiter = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(olderWaiter, new Ticket(false));
+
+        List<UUID> funded = RevivalAllocator.allocateOldest(
+                queue, 1, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+
+        assertEquals(List.of(olderWaiter), funded);
+        assertTrue(queue.get(olderWaiter).funded);
+        assertFalse(RevivalAllocator.shouldFundCurrentDeath(
+                false, 1, 1, true, 0
+        ));
+    }
+
+    @Test
     void previouslyFundedPlayerKeepsTheirRevivalTicket() {
         assertTrue(RevivalAllocator.shouldFundCurrentDeath(
                 true, 0, 1, false, 0
