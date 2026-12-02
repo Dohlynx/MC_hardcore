@@ -129,6 +129,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private int remainingLives;
     private int deathCost;
     private boolean forceAllSpectatorsOnGameOver;
+    private boolean gameOverTriggered;
     private boolean immediateRespawnEnabled;
     private final Map<UUID, Boolean> previousImmediateRespawnRules = new HashMap<>();
 
@@ -576,6 +577,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         getConfig().set("auto-respawn", null);
         getConfig().set("game-over.force-spectator", null);
         getConfig().addDefault("game-over.force-all-spectators", false);
+        getConfig().addDefault("game-over.triggered", false);
         getConfig().addDefault("respawn.immediate-respawn", true);
         getConfig().addDefault("display.action-bar.enabled", true);
         getConfig().addDefault("display.action-bar.interval-ticks", 2);
@@ -630,6 +632,9 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         } else {
             remainingLives = Math.max(0, getConfig().getInt("remaining-lives", startingLives));
         }
+        // 목숨이 0이라는 사실만으로 게임이 끝난 것은 아니다. 실제 0목숨 상태의 사망으로 종료가 확정된 경우만 복구한다.
+        gameOverTriggered = remainingLives <= 0
+                && getConfig().getBoolean("game-over.triggered", false);
 
         loadPendingRevivals();
         restartActionBarTask();
@@ -979,8 +984,11 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         // 남은 목숨을 대기자에게 먼저 배정한다. 배정한 목숨은 즉시 예약해 다른 사망이 가져가지 못한다.
         int fundedCount = remainingLives > 0 ? fundPendingRevivals() : 0;
 
-        // 대기자에게 부활권을 예약한 뒤 최종 잔액을 기준으로 게임 종료 전환을 판정한다.
-        handleGameOverTransition(previous, true);
+        // 목숨을 0으로 설정하거나 차감하는 것만으로 게임이 종료되지는 않는다.
+        // 게임 종료는 전체 관전 모드에서 목숨 0인 상태로 추가 사망이 발생할 때 처리한다.
+        if (remainingLives > 0) {
+            gameOverTriggered = false;
+        }
 
         if (previous != remainingLives) {
             // 주기 갱신을 기다리지 않고 목숨 수가 바뀐 즉시 표시한다.
@@ -993,16 +1001,16 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private boolean isGameOver() {
-        return remainingLives <= 0;
+        return gameOverTriggered;
     }
 
-    private void handleGameOverTransition(int previousLives, boolean scheduleSpectators) {
-        if (!RevivalAllocator.shouldAnnounceGameOver(previousLives, remainingLives)) return;
+    private void triggerGameOver() {
+        if (gameOverTriggered || !forceAllSpectatorsOnGameOver) return;
 
-        Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨을 모두 사용했습니다. 게임이 종료됐습니다.");
-        if (scheduleSpectators && forceAllSpectatorsOnGameOver) {
-            Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
-        }
+        gameOverTriggered = true;
+        Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "공유 목숨이 0개인 상태에서 사망자가 발생했습니다. 게임이 종료됐습니다.");
+        savePendingRevivals();
+        Bukkit.getScheduler().runTask(this, this::forceOnlinePlayersToSpectator);
     }
 
 
@@ -1233,6 +1241,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private void persistPendingRevivals() {
         pendingSaveDirty = false;
         getConfig().set("remaining-lives", remainingLives);
+        getConfig().set("game-over.triggered", gameOverTriggered);
         List<String> order = new ArrayList<>();
         getConfig().set("game-over.pending-data", null);
 
@@ -1306,7 +1315,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         int previousLives = remainingLives;
         int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
         if (funded > 0) {
-            handleGameOverTransition(previousLives, false);
             updateActionBar();
             savePendingRevivals();
         }
@@ -1572,7 +1580,6 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             int previousLives = remainingLives;
             int funded = remainingLives > 0 ? fundPendingRevivals() : 0;
             if (funded > 0) {
-                handleGameOverTransition(previousLives, true);
                 updateActionBar();
                 savePendingRevivals();
             }
