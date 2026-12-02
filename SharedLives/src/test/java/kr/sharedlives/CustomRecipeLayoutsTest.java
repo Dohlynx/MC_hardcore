@@ -3,12 +3,10 @@ package kr.sharedlives;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CustomRecipeLayoutsTest {
     @Test
@@ -32,6 +30,4 @@ class CustomRecipeLayoutsTest {
         assertEquals(Material.GOLDEN_APPLE, CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT);
         assertEquals(Material.NETHER_STAR, CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE);
     }
-
-
 }
