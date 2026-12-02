@@ -1039,24 +1039,36 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
             RevivalEntry entry = pendingRevivals.get(playerId);
 
             if (player.isDead()) {
-                if (entry == null) {
+                if (entry == null || entry.forcedAlive) {
+                    // 사망 화면에 있는 플레이어는 생존자 복귀 기록이 아니라 미배정 대기자로 취급한다.
                     pendingRevivals.put(playerId, new RevivalEntry(false, null));
-                } else if (entry.forcedAlive) {
-                    // 사망 화면에 있는 플레이어는 생존자 복귀 기록이 아니라 사망 대기자로 취급한다.
-                    pendingRevivals.remove(playerId);
-                    pendingRevivals.put(playerId, new RevivalEntry(entry.funded, null));
+                } else if (entry.funded) {
+                    // 게임 종료 이후에는 이미 예약된 부활권도 더 이상 부활을 시작하지 않는다.
+                    entry.funded = false;
                 }
+                cancelDeathCountdown(playerId);
                 preparePendingPlayer(player);
                 continue;
             }
 
             if (entry == null) {
-                // 전체 관전으로 전환된 생존자는 사망 대기자와 구분해 모드 해제 시 복구한다.
+                // 생존자는 전체 관전 종료 시 복구할 위치와 게임 모드를 보관한다.
                 pendingRevivals.put(playerId,
                         new RevivalEntry(false, SavedPosition.from(player.getLocation()), true,
                                 player.getGameMode() == GameMode.SPECTATOR
                                         ? GameMode.SURVIVAL : player.getGameMode()));
+            } else if (!entry.forcedAlive && entry.funded) {
+                // 이미 리스폰해 카운트다운 중이던 플레이어도 전체 관전 대상으로 전환한다.
+                cancelDeathCountdown(playerId);
+                BukkitTask preparationTask = preparationTasks.remove(playerId);
+                if (preparationTask != null) preparationTask.cancel();
+                preparingPendingPlayers.remove(playerId);
+                entry.funded = false;
+                entry.forcedAlive = true;
+                entry.position = SavedPosition.from(player.getLocation());
+                entry.returnGameMode = GameMode.SURVIVAL;
             }
+
             if (player.getGameMode() != GameMode.SPECTATOR) {
                 player.setGameMode(GameMode.SPECTATOR);
             }
@@ -1391,6 +1403,8 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                 player.setGameMode(GameMode.SPECTATOR);
             }
 
+            // 전체 관전 게임이 확정된 경우에는 남아 있던 예약 부활도 시작하지 않는다.
+            if (isGameOver() && forceAllSpectatorsOnGameOver) return;
             if (entry.funded) startDeathCountdown(player);
         });
         preparationTasks.put(playerId, task);
@@ -1414,6 +1428,10 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
         final int[] secondsRemaining = {3};
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(this, () -> {
             if (!player.isOnline()) {
+                cancelDeathCountdown(playerId);
+                return;
+            }
+            if (isGameOver() && forceAllSpectatorsOnGameOver) {
                 cancelDeathCountdown(playerId);
                 return;
             }
@@ -1453,7 +1471,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void finishRevival(Player player, int retryCount) {
-        if (!player.isOnline()) return;
+        if (!player.isOnline() || (isGameOver() && forceAllSpectatorsOnGameOver)) return;
         UUID playerId = player.getUniqueId();
         RevivalEntry entry = pendingRevivals.get(playerId);
         if (entry == null || !entry.funded) return;
