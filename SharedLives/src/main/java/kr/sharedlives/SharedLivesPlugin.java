@@ -39,6 +39,7 @@ import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -166,13 +167,12 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void registerCustomRecipes() {
-        NamespacedKey returnCompassRecipeKey = new NamespacedKey(this, "return_compass");
+        NamespacedKey returnCompassRecipeKey = new NamespacedKey(this, "return_compass_pearls_top");
         NamespacedKey lifeCrystalRecipeKey = new NamespacedKey(this, "life_crystal");
         customRecipeKeys = List.of(returnCompassRecipeKey, lifeCrystalRecipeKey);
 
         // 이전 버전의 네 가지 shaped 레시피가 플러그인 리로드 뒤 남지 않도록 먼저 제거한다.
         for (String legacyKey : List.of(
-                "return_compass_pearls_top",
                 "return_compass_pearls_bottom",
                 "return_compass_pearls_left",
                 "return_compass_pearls_right"
@@ -208,8 +208,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private void discoverCustomRecipes(Player player) {
-        // 귀환 나침반은 같은 결과물을 내는 네 가지 배치가 있으므로 레시피 북에는 대표 배치만 표시한다.
-        // 나머지 세 배치도 서버에 등록되어 있어 제작대에서 그대로 사용할 수 있다.
+        // 이전 버전과 같은 키를 사용해 이미 레시피를 발견한 플레이어도 새 무형식 조합으로 이어진다.
         player.discoverRecipe(customRecipeKeys.getFirst());
         player.discoverRecipe(customRecipeKeys.getLast());
     }
@@ -754,7 +753,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
                     isActionBar = systemChat.isOverlay();
                 }
 
-                        if (!isActionBar) {
+                if (!isActionBar) {
                     return;
                 }
 
