@@ -86,8 +86,9 @@ class RevivalAllocatorTest {
 
         assertNull(allocated);
         assertTrue(queue.get(fundedPlayer).funded);
+        LinkedHashMap<UUID, Ticket> emptyQueue = new LinkedHashMap<>();
         assertNull(RevivalAllocator.allocateOldestOne(
-                new LinkedHashMap<>(), ticket -> ticket.funded, ticket -> ticket.funded = true
+                emptyQueue, ticket -> ticket.funded, ticket -> ticket.funded = true
         ));
     }
 
