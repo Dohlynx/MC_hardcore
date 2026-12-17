@@ -14,13 +14,14 @@ public final class CustomRecipeLayouts {
             Material.ENDER_PEARL
     );
 
-    public static final Material LIFE_CRYSTAL_CENTER_INGREDIENT = Material.GOLDEN_APPLE;
+    public static final Material LIFE_CRYSTAL_CENTER_INGREDIENT = Material.GOLDEN_CARROT;
+    public static final Material LIFE_CRYSTAL_LEGACY_ITEM_TYPE = Material.GOLDEN_APPLE;
     public static final Material LIFE_CRYSTAL_RESULT_TYPE = Material.NETHER_STAR;
 
     public static final List<String> LIFE_CRYSTAL_PATTERN = List.of(
-            "DDD",
+            " D ",
             "DGD",
-            "DDD"
+            " D "
     );
 
     private CustomRecipeLayouts() {

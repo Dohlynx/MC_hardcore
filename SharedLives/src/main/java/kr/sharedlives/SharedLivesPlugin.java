@@ -259,7 +259,7 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     private boolean isLifeCrystalItem(ItemStack item) {
         return hasCustomItemMarker(item, CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE, lifeCrystalItemKey)
                 // v1.2.2에서 제작된 황금 사과형 생명의 결정도 계속 사용할 수 있게 호환한다.
-                || hasCustomItemMarker(item, CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT, lifeCrystalItemKey);
+                || hasCustomItemMarker(item, CustomRecipeLayouts.LIFE_CRYSTAL_LEGACY_ITEM_TYPE, lifeCrystalItemKey);
     }
 
     private ItemStack getItemInHand(Player player, EquipmentSlot hand) {
