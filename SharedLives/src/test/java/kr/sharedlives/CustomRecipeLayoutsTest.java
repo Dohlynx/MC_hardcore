@@ -27,14 +27,19 @@ class CustomRecipeLayoutsTest {
     }
 
     @Test
-    void lifeCrystalUsesGoldenAppleIngredientAndProducesNetherStar() {
+    void lifeCrystalUsesGoldenCarrotAndFourDiamondsInCrossAndProducesNetherStar() {
         List<String> pattern = CustomRecipeLayouts.LIFE_CRYSTAL_PATTERN;
 
-        assertEquals(List.of("DDD", "DGD", "DDD"), pattern);
-        assertEquals(8, count(pattern, 'D'));
+        assertEquals(List.of(" D ", "DGD", " D "), pattern);
+        assertEquals(4, count(pattern, 'D'));
         assertEquals(1, count(pattern, 'G'));
         assertEquals('G', pattern.get(1).charAt(1));
-        assertEquals(Material.GOLDEN_APPLE, CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT);
+        assertEquals('D', pattern.get(0).charAt(1));
+        assertEquals('D', pattern.get(1).charAt(0));
+        assertEquals('D', pattern.get(1).charAt(2));
+        assertEquals('D', pattern.get(2).charAt(1));
+        assertEquals(Material.GOLDEN_CARROT, CustomRecipeLayouts.LIFE_CRYSTAL_CENTER_INGREDIENT);
+        assertEquals(Material.GOLDEN_APPLE, CustomRecipeLayouts.LIFE_CRYSTAL_LEGACY_ITEM_TYPE);
         assertEquals(Material.NETHER_STAR, CustomRecipeLayouts.LIFE_CRYSTAL_RESULT_TYPE);
     }
 }
