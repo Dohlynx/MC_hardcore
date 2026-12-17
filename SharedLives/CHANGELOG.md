@@ -1,5 +1,16 @@
 # SharedLives Changelog
 
+## 1.2.8
+
+### Compatibility
+- Spigot API 빌드 기준을 26.3에서 26.4로 갱신
+- PacketEvents 의존성을 2.14.0에서 2.15.1로 갱신해 Minecraft 26.4 패킷 처리를 반영
+- `plugin.yml`의 최소 `api-version`은 26.3으로 유지해 26.3과 26.4 서버에서 같은 JAR을 사용할 수 있도록 구성
+
+### Tests
+- Spigot 26.4 API 기준 Maven 컴파일 및 전체 자동화 테스트
+- 실제 26.3·26.4 서버에서의 다중 플레이어 실시간 테스트는 별도 확인 필요
+
 ## 1.2.7
 
 ### Changed
