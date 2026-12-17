@@ -54,6 +54,43 @@ class RevivalAllocatorTest {
     }
 
     @Test
+    void allocatesOneTicketToTheOldestUnfundedWaiter() {
+        UUID alreadyFunded = UUID.randomUUID();
+        UUID oldestUnfunded = UUID.randomUUID();
+        UUID nextUnfunded = UUID.randomUUID();
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        queue.put(alreadyFunded, new Ticket(true));
+        queue.put(oldestUnfunded, new Ticket(false));
+        queue.put(nextUnfunded, new Ticket(false));
+
+        UUID allocated = RevivalAllocator.allocateOldestOne(
+                queue, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+
+        assertEquals(oldestUnfunded, allocated);
+        assertTrue(queue.get(alreadyFunded).funded);
+        assertTrue(queue.get(oldestUnfunded).funded);
+        assertFalse(queue.get(nextUnfunded).funded);
+    }
+
+    @Test
+    void singleTicketAllocationReturnsNullWhenNoEligibleWaiterExists() {
+        LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
+        UUID fundedPlayer = UUID.randomUUID();
+        queue.put(fundedPlayer, new Ticket(true));
+
+        UUID allocated = RevivalAllocator.allocateOldestOne(
+                queue, ticket -> ticket.funded, ticket -> ticket.funded = true
+        );
+
+        assertEquals(null, allocated);
+        assertTrue(queue.get(fundedPlayer).funded);
+        assertEquals(null, RevivalAllocator.allocateOldestOne(
+                new LinkedHashMap<>(), ticket -> ticket.funded, ticket -> ticket.funded = true
+        ));
+    }
+
+    @Test
     void allocatesMultipleLivesInFifoOrderAndSkipsAlreadyFundedTickets() {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
@@ -135,11 +172,11 @@ class RevivalAllocatorTest {
         LinkedHashMap<UUID, Ticket> queue = new LinkedHashMap<>();
         queue.put(olderWaiter, new Ticket(false));
 
-        List<UUID> funded = RevivalAllocator.allocateOldest(
-                queue, 1, ticket -> ticket.funded, ticket -> ticket.funded = true
+        UUID funded = RevivalAllocator.allocateOldestOne(
+                queue, ticket -> ticket.funded, ticket -> ticket.funded = true
         );
 
-        assertEquals(List.of(olderWaiter), funded);
+        assertEquals(olderWaiter, funded);
         assertTrue(queue.get(olderWaiter).funded);
         assertFalse(RevivalAllocator.shouldFundCurrentDeath(
                 false, 1, 1, true, 0
