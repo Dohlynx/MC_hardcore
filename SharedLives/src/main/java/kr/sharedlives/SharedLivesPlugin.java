@@ -1341,17 +1341,16 @@ public final class SharedLivesPlugin extends JavaPlugin implements Listener, Com
     }
 
     private boolean fundOneOldestPendingRevival() {
-        if (pendingRevivals.isEmpty()) return false;
-
         // 사망으로 이미 차감된 목숨 1개를 사용하므로 remainingLives는 다시 줄이지 않는다.
-        List<UUID> fundedPlayers = RevivalAllocator.allocateOldest(
-                pendingRevivals, 1,
+        // 한 명만 배정하면 되므로 결과 목록을 만들지 않고 첫 번째 미배정 대기자를 바로 찾는다.
+        UUID fundedPlayer = RevivalAllocator.allocateOldestOne(
+                pendingRevivals,
                 entry -> entry.funded || (entry.forcedAlive && !forceAllSpectatorsOnGameOver),
                 entry -> entry.funded = true
         );
-        if (fundedPlayers.isEmpty()) return false;
+        if (fundedPlayer == null) return false;
 
-        Player player = Bukkit.getPlayer(fundedPlayers.getFirst());
+        Player player = Bukkit.getPlayer(fundedPlayer);
         if (player != null && player.isOnline()) {
             preparePendingPlayer(player);
         }
