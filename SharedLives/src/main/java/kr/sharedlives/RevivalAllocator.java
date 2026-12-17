@@ -56,6 +56,26 @@ final class RevivalAllocator {
         return forceAllSpectatorsOnGameOver && livesBeforeDeath <= 0;
     }
 
+    /**
+     * Allocates one ticket to the first eligible player without creating a temporary result list.
+     */
+    static <K, V> K allocateOldestOne(
+            LinkedHashMap<K, V> pending,
+            Predicate<? super V> isFunded,
+            Consumer<? super V> markFunded
+    ) {
+        for (Map.Entry<K, V> entry : pending.entrySet()) {
+            V value = entry.getValue();
+            if (isFunded.test(value)) {
+                continue;
+            }
+
+            markFunded.accept(value);
+            return entry.getKey();
+        }
+        return null;
+    }
+
     static <K, V> List<K> allocateOldest(
             LinkedHashMap<K, V> pending,
             int availableLives,
