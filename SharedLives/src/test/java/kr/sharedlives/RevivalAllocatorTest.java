@@ -9,6 +9,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,9 +84,9 @@ class RevivalAllocatorTest {
                 queue, ticket -> ticket.funded, ticket -> ticket.funded = true
         );
 
-        assertEquals(null, allocated);
+        assertNull(allocated);
         assertTrue(queue.get(fundedPlayer).funded);
-        assertEquals(null, RevivalAllocator.allocateOldestOne(
+        assertNull(RevivalAllocator.allocateOldestOne(
                 new LinkedHashMap<>(), ticket -> ticket.funded, ticket -> ticket.funded = true
         ));
     }
