@@ -1,5 +1,19 @@
 # SharedLives Changelog
 
+## 1.2.10
+
+### Compatibility
+- Spigot API 의존성을 `26.4.1-R0.1-SNAPSHOT`으로 갱신
+- `plugin.yml`의 `api-version`을 `26.4.1`로 설정해 Minecraft 26.4.1을 기준 버전으로 지정
+- PacketEvents 2.15.1은 26.4 패킷 지원을 제공하며 Spigot의 26.4.1 플러그인 호환 안내에 따라 그대로 유지
+- Bukkit 공개 API와 PacketEvents API만 사용하며 NMS나 리플렉션을 통한 서버 내부 접근은 사용하지 않음
+
+### Tests
+- Java 25 / Spigot 26.4.1 API 기준 전체 Maven 검증
+- enum 참조를 포함한 전체 플러그인 소스 재컴파일 및 단위 테스트
+- 실제 26.4.1 서버에서의 다중 플레이어 실시간 테스트는 별도 확인 필요
+
+
 ## 1.2.9
 
 ### Optimized

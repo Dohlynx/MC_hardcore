@@ -1,10 +1,10 @@
 # MC_hardcore
 
-Minecraft Java Edition 26.3과 26.4 기반 Spigot 서버 프로젝트다. 주요 플러그인인 **SharedLives**는 서버에 접속한 플레이어가 하나의 목숨 수를 공유하도록 관리한다.
+Minecraft Java Edition 26.4.1 기반 Spigot 서버 프로젝트다. 주요 플러그인인 **SharedLives**는 서버에 접속한 플레이어가 하나의 목숨 수를 공유하도록 관리한다.
 
-- 최신 버전: **1.2.9**
-- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.9/SharedLives-1.2.9.jar)
-- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.9/SharedLives-1.2.9.jar.sha256)
+- 최신 버전: **1.2.10**
+- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.10/SharedLives-1.2.10.jar)
+- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.10/SharedLives-1.2.10.jar.sha256)
 - [변경 이력](SharedLives/CHANGELOG.md)
 
 ## 기능
@@ -47,18 +47,18 @@ D G D
 
 필수 환경:
 
-- Minecraft Java Edition 26.3 또는 26.4
-- 해당 버전에 맞는 Spigot 26.3 또는 26.4
+- Minecraft Java Edition 26.4.1
+- 해당 버전에 맞는 Spigot 26.4.1
 - Java 25 이상
 - PacketEvents 2.15.1 Spigot 빌드
 
-1. [SharedLives 1.2.9 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.9/SharedLives-1.2.9.jar)을 받는다.
+1. [SharedLives 1.2.10 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.10/SharedLives-1.2.10.jar)을 받는다.
 2. [PacketEvents 2.15.1 Spigot 빌드](https://modrinth.com/plugin/packetevents/version/qayhOCO2)를 받는다.
 3. 두 JAR 파일을 서버의 `plugins` 폴더에 넣고 서버를 재시작한다.
 
-PacketEvents는 SharedLives에 포함되어 있지 않으므로 별도로 설치해야 한다. PacketEvents 2.15.1은 Minecraft 26.3과 26.4를 모두 호환 대상으로 표시한다.
+PacketEvents는 SharedLives에 포함되어 있지 않으므로 별도로 설치해야 한다. PacketEvents 2.15.1은 Minecraft 26.4 지원을 명시한다. Spigot 개발자는 26.4.1이 26.4와 플러그인 호환된다고 안내했다.
 
-SharedLives 1.2.9은 Spigot 26.4 API를 기준으로 빌드한다. `plugin.yml`의 `api-version`은 26.3으로 유지했으며, 플러그인 코드에서는 26.4 전용 API를 사용하지 않는다. 따라서 같은 JAR을 26.3과 26.4 서버에서 사용할 수 있도록 구성했다. 다만 실제 서버에서의 동작은 각 버전에서 별도로 확인하는 것이 좋다.
+SharedLives 1.2.10은 Spigot 26.4.1 API를 기준으로 빌드하며 `plugin.yml`의 `api-version`도 26.4.1로 설정했다. 서버 내부 구현(NMS)에 의존하지 않고 Bukkit 공개 API와 PacketEvents API를 사용한다. Spigot 26.4.1에서는 일부 enum 변경이 안내되어 있으므로, 해당 버전 API로 다시 컴파일하고 자동화 테스트를 수행한다. 실제 26.4.1 서버에서의 플레이 테스트는 별도 확인이 필요하다.
 
 ## 명령어
 
@@ -127,4 +127,4 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-빌드 결과는 `SharedLives/target/SharedLives-1.2.9.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
+빌드 결과는 `SharedLives/target/SharedLives-1.2.10.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
