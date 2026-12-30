@@ -15,6 +15,7 @@ on:
       - 'SharedLives/**'
       - 'README.md'
       - '.github/workflows/build-sharedlives.yml'
+      - '.github/workflows/release-sharedlives.yml'
 
 permissions:
   contents: read
