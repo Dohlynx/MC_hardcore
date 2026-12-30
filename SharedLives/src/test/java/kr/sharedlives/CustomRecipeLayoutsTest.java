@@ -10,12 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class CustomRecipeLayoutsTest {
     @Test
-    void returnCompassUsesOneCompassAndTwoEnderPearlsInAnyArrangement() {
+    void returnCompassUsesOneCompassAndOneEnderPearlInAnyArrangement() {
         List<Material> ingredients = CustomRecipeLayouts.RETURN_COMPASS_INGREDIENTS;
 
-        assertEquals(3, ingredients.size());
+        assertEquals(2, ingredients.size());
         assertEquals(1L, ingredients.stream().filter(type -> type == Material.COMPASS).count());
-        assertEquals(2L, ingredients.stream().filter(type -> type == Material.ENDER_PEARL).count());
+        assertEquals(1L, ingredients.stream().filter(type -> type == Material.ENDER_PEARL).count());
         assertFalse(ingredients.contains(Material.AMETHYST_SHARD));
     }
 

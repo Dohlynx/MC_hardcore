@@ -1,5 +1,14 @@
 # SharedLives Changelog
 
+## 1.2.11
+
+### Changed
+- 귀환 나침반의 무형식 조합법을 나침반 1개와 엔더 진주 1개로 변경
+
+### Tests
+- 귀환 나침반 재료가 나침반 1개와 엔더 진주 1개뿐인지 검증
+
+
 ## 1.2.10
 
 ### Compatibility

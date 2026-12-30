@@ -10,7 +10,6 @@ import org.bukkit.Material;
 public final class CustomRecipeLayouts {
     public static final List<Material> RETURN_COMPASS_INGREDIENTS = List.of(
             Material.COMPASS,
-            Material.ENDER_PEARL,
             Material.ENDER_PEARL
     );
 

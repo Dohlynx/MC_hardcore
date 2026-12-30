@@ -8,12 +8,14 @@ on:
       - 'SharedLives/**'
       - 'README.md'
       - '.github/workflows/build-sharedlives.yml'
+      - '.github/workflows/release-sharedlives.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'SharedLives/**'
       - 'README.md'
       - '.github/workflows/build-sharedlives.yml'
+      - '.github/workflows/release-sharedlives.yml'
 
 permissions:
   contents: read
@@ -34,5 +36,5 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v7
         with:
-          name: SharedLives-1.2.10
-          path: SharedLives/target/SharedLives-1.2.10.jar
+          name: SharedLives-1.2.11
+          path: SharedLives/target/SharedLives-1.2.11.jar
