@@ -1,5 +1,5 @@
 name: SharedLives
-version: 1.2.10
+version: 1.2.11
 main: kr.sharedlives.SharedLivesPlugin
 api-version: '26.4.1'
 author: OpenAI
