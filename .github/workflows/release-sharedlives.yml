@@ -1,7 +1,6 @@
 name: Release SharedLives
 
 on:
-  create:
   push:
     branches:
       - 'release/v*'
@@ -11,12 +10,11 @@ permissions:
 
 jobs:
   release:
-    if: (github.event_name == 'create' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/v')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.ref }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
