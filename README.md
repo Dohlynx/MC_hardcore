@@ -2,9 +2,9 @@
 
 Minecraft Java Edition 26.4.1 기반 Spigot 서버 프로젝트다. 주요 플러그인인 **SharedLives**는 서버에 접속한 플레이어가 하나의 목숨 수를 공유하도록 관리한다.
 
-- 최신 버전: **1.2.10**
-- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.10/SharedLives-1.2.10.jar)
-- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.10/SharedLives-1.2.10.jar.sha256)
+- 최신 버전: **1.2.11**
+- [SharedLives 다운로드](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.11/SharedLives-1.2.11.jar)
+- [SHA-256 체크섬](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.11/SharedLives-1.2.11.jar.sha256)
 - [변경 이력](SharedLives/CHANGELOG.md)
 
 ## 기능
@@ -23,7 +23,7 @@ Minecraft Java Edition 26.4.1 기반 Spigot 서버 프로젝트다. 주요 플�
 
 ### 귀환 나침반
 
-제작대 3×3 칸에 나침반 1개와 엔더 진주 2개를 놓으면 된다. **재료의 위치와 순서는 상관없다.** 세 재료를 어느 칸에 배치하든 귀환 나침반을 제작할 수 있으며 자수정 조각은 필요하지 않다.
+제작대 3×3 칸에 나침반 1개와 엔더 진주 1개를 놓으면 된다. **재료의 위치와 순서는 상관없다.** 세 재료를 어느 칸에 배치하든 귀환 나침반을 제작할 수 있으며 자수정 조각은 필요하지 않다.
 
 `C`는 나침반, `P`는 엔더 진주다. 레시피 북에는 무형식 조합 하나로 표시된다.
 
@@ -52,13 +52,13 @@ D G D
 - Java 25 이상
 - PacketEvents 2.15.1 Spigot 빌드
 
-1. [SharedLives 1.2.10 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.10/SharedLives-1.2.10.jar)을 받는다.
+1. [SharedLives 1.2.11 JAR](https://github.com/Dohlynx/MC_hardcore/releases/download/v1.2.11/SharedLives-1.2.11.jar)을 받는다.
 2. [PacketEvents 2.15.1 Spigot 빌드](https://modrinth.com/plugin/packetevents/version/qayhOCO2)를 받는다.
 3. 두 JAR 파일을 서버의 `plugins` 폴더에 넣고 서버를 재시작한다.
 
 PacketEvents는 SharedLives에 포함되어 있지 않으므로 별도로 설치해야 한다. PacketEvents 2.15.1은 Minecraft 26.4 지원을 명시한다. Spigot 개발자는 26.4.1이 26.4와 플러그인 호환된다고 안내했다.
 
-SharedLives 1.2.10은 Spigot 26.4.1 API를 기준으로 빌드하며 `plugin.yml`의 `api-version`도 26.4.1로 설정했다. 서버 내부 구현(NMS)에 의존하지 않고 Bukkit 공개 API와 PacketEvents API를 사용한다. Spigot 26.4.1에서는 일부 enum 변경이 안내되어 있으므로, 해당 버전 API로 다시 컴파일하고 자동화 테스트를 수행한다. 실제 26.4.1 서버에서의 플레이 테스트는 별도 확인이 필요하다.
+SharedLives 1.2.11은 Spigot 26.4.1 API를 기준으로 빌드하며 `plugin.yml`의 `api-version`도 26.4.1로 설정했다. 서버 내부 구현(NMS)에 의존하지 않고 Bukkit 공개 API와 PacketEvents API를 사용한다. Spigot 26.4.1에서는 일부 enum 변경이 안내되어 있으므로, 해당 버전 API로 다시 컴파일하고 자동화 테스트를 수행한다. 실제 26.4.1 서버에서의 플레이 테스트는 별도 확인이 필요하다.
 
 ## 명령어
 
@@ -127,4 +127,4 @@ cd SharedLives
 mvn --batch-mode clean verify
 ```
 
-빌드 결과는 `SharedLives/target/SharedLives-1.2.10.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
+빌드 결과는 `SharedLives/target/SharedLives-1.2.11.jar`에 생성된다. GitHub Actions도 같은 명령으로 컴파일, 단위 테스트, JAR 패키징을 검증한다.
